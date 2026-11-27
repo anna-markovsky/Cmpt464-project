@@ -1,0 +1,19 @@
+# Python bytecode
+*.pyc
+__pycache__/
+temp.tex
+helper_functions/__pycache__
+helper_functions/__pycache__/estimateMSS.cpython-311.pyc
+helper_functions/__pycache__/estimateMSS.cpython-311.pyc
+__pycache__/dataset.cpython-311.pyc
+src/sq_fitting.egg-info/top_level.txt
+src/sq_fitting.egg-info/SOURCES.txt
+src/sq_fitting.egg-info/SOURCES.txt
+extras/presentation/figs
+extras/presentation/tex_qa*
+extras/report/
+test_functions/grid_search_log.txt
+grid_search_log.txt
+test_functions/multimodel_grid_search_log.txt
+extras/blog/
+

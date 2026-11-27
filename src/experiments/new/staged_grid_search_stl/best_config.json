@@ -1,0 +1,107 @@
+{
+  "final_baseline": {
+    "eps": 0.08,
+    "f1_tau": 0.4,
+    "residual_type": "radial",
+    "min_inliers": 20,
+    "m": 300,
+    "lambda_weight": 0.3,
+    "f_scale": 0.5,
+    "chamfer_max": 0.2,
+    "graph_normal_coherency_thresh": 0.5,
+    "graph_coherency_consistency_thresh": 0.85,
+    "normal_angle_thresh": 75.0,
+    "min_patch_size": 10,
+    "no_improve_patience": 40,
+    "lambda_surface": 0.0,
+    "n_surface_samples": 100
+  },
+  "fixed_constants": {
+    "max_models": 10,
+    "max_aspect_ratio": 12.0,
+    "lambda_size": 0.05,
+    "lambda_surface": 0.0,
+    "n_surface_samples": 200,
+    "min_cc_size": 20,
+    "loss": "soft_l1",
+    "mss_size": 40,
+    "local_k_patches": 12,
+    "seed": 42,
+    "refinement_mode": "e1_e2",
+    "refinement_max_iters": 5,
+    "inner_ransac_iters": 15
+  },
+  "stage_summary": [
+    {
+      "stage": "stage1_eps_tau",
+      "chamfer": 0.004110214368207867,
+      "params": {
+        "eps": 0.08,
+        "f1_tau": 0.4
+      }
+    },
+    {
+      "stage": "stage2_residual_type",
+      "chamfer": 0.004046482811899581,
+      "params": {
+        "residual_type": "radial"
+      }
+    },
+    {
+      "stage": "stage3_inliers_m",
+      "chamfer": 0.0036395266557179757,
+      "params": {
+        "m": 300,
+        "min_inliers": 20
+      }
+    },
+    {
+      "stage": "stage4_lambda_fscale",
+      "chamfer": 0.0034272926825054373,
+      "params": {
+        "f_scale": 0.5,
+        "lambda_weight": 0.3
+      }
+    },
+    {
+      "stage": "stage5_chamfer_max",
+      "chamfer": 0.0037459549030787755,
+      "params": {
+        "chamfer_max": 0.2
+      }
+    },
+    {
+      "stage": "stage6_graph",
+      "chamfer": 0.0036142753414265217,
+      "params": {
+        "graph_coherency_consistency_thresh": 0.85,
+        "graph_normal_coherency_thresh": 0.5
+      }
+    },
+    {
+      "stage": "stage7_misc",
+      "chamfer": 0.0024574468500213535,
+      "params": {
+        "min_patch_size": 10,
+        "no_improve_patience": 40,
+        "normal_angle_thresh": 75.0
+      }
+    },
+    {
+      "stage": "stage8_surface",
+      "chamfer": 0.0025024341441743387,
+      "params": {
+        "lambda_surface": 0.0,
+        "n_surface_samples": 100
+      }
+    },
+    {
+      "stage": "stage9_joint_eps_lambda",
+      "chamfer": 0.002987764470174817,
+      "params": {
+        "eps": 0.08,
+        "lambda_weight": 0.3
+      }
+    }
+  ]
+}

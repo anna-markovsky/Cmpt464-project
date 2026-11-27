@@ -1,0 +1,6 @@
+numpy>=1.20
+scipy>=1.7
+matplotlib>=3.4
+plotly>=5.0
+joblib>=1.5
+PyMaxflow>=1.3

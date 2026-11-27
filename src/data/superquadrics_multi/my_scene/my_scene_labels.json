@@ -1,0 +1,27 @@
+[
+    {
+        "instance_id": 0,
+        "name": "Rounded_Dice_1",
+        "shape_class": "Rounded_Dice",
+        "parameters": {
+            "a1": 1.0,
+            "a2": 1.0,
+            "a3": 1.0,
+            "eps1": 0.3,
+            "eps2": 0.3
+        },
+        "pose": {
+            "translation_xyz": [
+                0.0,
+                0.0,
+                0.0
+            ],
+            "rotation_euler_xyz": [
+                0.0,
+                0.0,
+                0.0
+            ],
+            "scale_factor": 1.0
+        }
+    }
+]

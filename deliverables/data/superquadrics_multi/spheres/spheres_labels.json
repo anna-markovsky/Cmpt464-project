@@ -1,0 +1,77 @@
+[
+    {
+        "instance_id": 0,
+        "name": "Sphere_1",
+        "shape_class": "Sphere",
+        "parameters": {
+            "a1": 1.0,
+            "a2": 1.0,
+            "a3": 1.0,
+            "eps1": 1.0,
+            "eps2": 1.0
+        },
+        "pose": {
+            "translation_xyz": [
+                2.3,
+                -1.4271,
+                1.4792
+            ],
+            "rotation_euler_xyz": [
+                0.0,
+                0.0,
+                0.0
+            ],
+            "scale_factor": 1.0
+        }
+    },
+    {
+        "instance_id": 1,
+        "name": "Sphere_2",
+        "shape_class": "Sphere",
+        "parameters": {
+            "a1": 1.9049,
+            "a2": 1.9049,
+            "a3": 1.9049,
+            "eps1": 1.0,
+            "eps2": 1.0
+        },
+        "pose": {
+            "translation_xyz": [
+                -1.8646,
+                2.4062,
+                -1.5625
+            ],
+            "rotation_euler_xyz": [
+                0.0,
+                0.0,
+                0.0
+            ],
+            "scale_factor": 1.9049
+        }
+    },
+    {
+        "instance_id": 2,
+        "name": "Sphere_3",
+        "shape_class": "Sphere",
+        "parameters": {
+            "a1": 1.3,
+            "a2": 1.3,
+            "a3": 1.3,
+            "eps1": 1.0,
+            "eps2": 1.0
+        },
+        "pose": {
+            "translation_xyz": [
+                1.2812,
+                -1.7292,
+                -1.5938
+            ],
+            "rotation_euler_xyz": [
+                0.0,
+                0.0,
+                0.0
+            ],
+            "scale_factor": 1.3
+        }
+    }
+]

@@ -1,0 +1,220 @@
+Staged RANSAC Grid Search Log  [mode=stl]
+======================================================================
+
+======================================================================
+  stage1_eps_tau  (20 combinations)
+  Searching : eps, f1_tau
+  Baseline  : {'eps': 0.05, 'f1_tau': 0.3}
+======================================================================
+[12/20] stage1_eps_tau | eps0.1_tau0.5 | Chamfer=0.00700  InlRat=0.909  AlgErr=0.0413  Prims=1.0
+[8/20] stage1_eps_tau | eps0.08_tau0.5 | Chamfer=0.00309  InlRat=0.883  AlgErr=0.0246  Prims=2.2
+[9/20] stage1_eps_tau | eps0.1_tau0.2 | Chamfer=0.01027  InlRat=0.863  AlgErr=0.0547  Prims=1.2
+[10/20] stage1_eps_tau | eps0.1_tau0.3 | Chamfer=0.00955  InlRat=0.880  AlgErr=0.0874  Prims=1.2
+[11/20] stage1_eps_tau | eps0.1_tau0.4 | Chamfer=0.00820  InlRat=0.879  AlgErr=0.3085  Prims=1.0
+[6/20] stage1_eps_tau | eps0.08_tau0.3 | Chamfer=0.00928  InlRat=0.821  AlgErr=87934.1133  Prims=1.5
+[1/20] stage1_eps_tau | eps0.05_tau0.2 | Chamfer=0.00661  InlRat=0.718  AlgErr=0.0247  Prims=2.8
+[13/20] stage1_eps_tau | eps0.15_tau0.2 | Chamfer=0.01180  InlRat=0.951  AlgErr=0.0415  Prims=1.2
+[7/20] stage1_eps_tau | eps0.08_tau0.4 | Chamfer=0.00698  InlRat=0.864  AlgErr=0.0241  Prims=2.2
+[2/20] stage1_eps_tau | eps0.05_tau0.3 | Chamfer=0.00887  InlRat=0.723  AlgErr=0.0142  Prims=2.8
+[5/20] stage1_eps_tau | eps0.08_tau0.2 | Chamfer=0.00754  InlRat=0.856  AlgErr=0.6456  Prims=2.2
+[15/20] stage1_eps_tau | eps0.15_tau0.4 | Chamfer=0.00889  InlRat=0.976  AlgErr=286.0767  Prims=1.0
+[4/20] stage1_eps_tau | eps0.05_tau0.5 | Chamfer=0.00294  InlRat=0.704  AlgErr=0.0136  Prims=2.8
+[16/20] stage1_eps_tau | eps0.15_tau0.5 | Chamfer=0.00859  InlRat=0.984  AlgErr=2759.1278  Prims=1.0
+[17/20] stage1_eps_tau | eps0.2_tau0.2 | Chamfer=0.01284  InlRat=0.973  AlgErr=0.0534  Prims=1.0
+[18/20] stage1_eps_tau | eps0.2_tau0.3 | Chamfer=0.01153  InlRat=0.983  AlgErr=154.0817  Prims=1.0
+[19/20] stage1_eps_tau | eps0.2_tau0.4 | Chamfer=0.00880  InlRat=0.998  AlgErr=13.7808  Prims=1.0
+[20/20] stage1_eps_tau | eps0.2_tau0.5 | Chamfer=0.00730  InlRat=0.994  AlgErr=48.5361  Prims=1.0
+[14/20] stage1_eps_tau | eps0.15_tau0.3 | Chamfer=0.01042  InlRat=0.964  AlgErr=5.1517  Prims=1.2
+[3/20] stage1_eps_tau | eps0.05_tau0.4 | Chamfer=0.00289  InlRat=0.676  AlgErr=0.0132  Prims=2.8
+
+  >>> Best for stage1_eps_tau: chamfer=0.002887
+    eps = 0.05
+    f1_tau = 0.4
+
+======================================================================
+  stage2_residual_type  (2 combinations)
+  Searching : residual_type
+  Baseline  : {'residual_type': 'radial'}
+======================================================================
+[1/2] stage2_residual_type | resradial | Chamfer=0.00324  InlRat=0.727  AlgErr=0.0140  Prims=3.0
+[2/2] stage2_residual_type | resalgebraic | Chamfer=0.01932  InlRat=0.791  AlgErr=0.0136  Prims=3.2
+
+  >>> Best for stage2_residual_type: chamfer=0.003243
+    residual_type = radial
+
+======================================================================
+  stage3_inliers_m  (16 combinations)
+  Searching : m, min_inliers
+  Baseline  : {'m': 200, 'min_inliers': 20}
+======================================================================
+[2/16] stage3_inliers_m | m100_minI20 | Chamfer=0.00311  InlRat=0.716  AlgErr=0.0129  Prims=3.0
+[4/16] stage3_inliers_m | m100_minI30 | Chamfer=0.00293  InlRat=0.712  AlgErr=0.0130  Prims=3.0
+[1/16] stage3_inliers_m | m100_minI15 | Chamfer=0.00311  InlRat=0.719  AlgErr=0.0130  Prims=3.0
+[3/16] stage3_inliers_m | m100_minI25 | Chamfer=0.00298  InlRat=0.715  AlgErr=0.0277  Prims=3.0
+[6/16] stage3_inliers_m | m150_minI20 | Chamfer=0.00356  InlRat=0.729  AlgErr=0.0129  Prims=2.8
+[11/16] stage3_inliers_m | m200_minI25 | Chamfer=0.00265  InlRat=0.756  AlgErr=0.6556  Prims=3.0
+[7/16] stage3_inliers_m | m150_minI25 | Chamfer=0.00280  InlRat=0.737  AlgErr=0.0132  Prims=3.0
+[5/16] stage3_inliers_m | m150_minI15 | Chamfer=0.00299  InlRat=0.721  AlgErr=0.0133  Prims=3.0
+[8/16] stage3_inliers_m | m150_minI30 | Chamfer=0.00265  InlRat=0.751  AlgErr=0.0126  Prims=3.0
+[12/16] stage3_inliers_m | m200_minI30 | Chamfer=0.00287  InlRat=0.714  AlgErr=0.0268  Prims=3.0
+[10/16] stage3_inliers_m | m200_minI20 | Chamfer=0.00321  InlRat=0.734  AlgErr=0.0129  Prims=3.0
+[9/16] stage3_inliers_m | m200_minI15 | Chamfer=0.00348  InlRat=0.742  AlgErr=0.0142  Prims=3.2
+[13/16] stage3_inliers_m | m300_minI15 | Chamfer=0.00314  InlRat=0.719  AlgErr=0.0135  Prims=2.8
+[16/16] stage3_inliers_m | m300_minI30 | Chamfer=0.00366  InlRat=0.741  AlgErr=0.0138  Prims=3.0
+[15/16] stage3_inliers_m | m300_minI25 | Chamfer=0.00330  InlRat=0.731  AlgErr=0.0138  Prims=3.0
+[14/16] stage3_inliers_m | m300_minI20 | Chamfer=0.00301  InlRat=0.730  AlgErr=356.0426  Prims=3.5
+
+  >>> Best for stage3_inliers_m: chamfer=0.002650
+    m = 150
+    min_inliers = 30
+
+======================================================================
+  stage4_lambda_fscale  (16 combinations)
+  Searching : f_scale, lambda_weight
+  Baseline  : {'f_scale': 0.5, 'lambda_weight': 0.3}
+======================================================================
+[1/16] stage4_lambda_fscale | fs0.3_lw0.1 | Chamfer=0.00709  InlRat=0.813  AlgErr=0.0124  Prims=2.2
+[9/16] stage4_lambda_fscale | fs0.7_lw0.1 | Chamfer=0.00670  InlRat=0.822  AlgErr=0.0123  Prims=2.2
+[5/16] stage4_lambda_fscale | fs0.5_lw0.1 | Chamfer=0.00832  InlRat=0.850  AlgErr=0.0119  Prims=2.5
+[6/16] stage4_lambda_fscale | fs0.5_lw0.2 | Chamfer=0.00606  InlRat=0.750  AlgErr=0.0154  Prims=2.5
+[2/16] stage4_lambda_fscale | fs0.3_lw0.2 | Chamfer=0.00607  InlRat=0.774  AlgErr=0.0182  Prims=2.8
+[13/16] stage4_lambda_fscale | fs1.0_lw0.1 | Chamfer=0.00715  InlRat=0.839  AlgErr=0.0120  Prims=2.5
+[10/16] stage4_lambda_fscale | fs0.7_lw0.2 | Chamfer=0.00624  InlRat=0.762  AlgErr=0.0143  Prims=2.5
+[11/16] stage4_lambda_fscale | fs0.7_lw0.3 | Chamfer=0.00295  InlRat=0.749  AlgErr=0.2308  Prims=3.0
+[3/16] stage4_lambda_fscale | fs0.3_lw0.3 | Chamfer=0.00285  InlRat=0.750  AlgErr=0.0127  Prims=3.0
+[7/16] stage4_lambda_fscale | fs0.5_lw0.3 | Chamfer=0.00246  InlRat=0.757  AlgErr=0.0125  Prims=3.0
+[14/16] stage4_lambda_fscale | fs1.0_lw0.2 | Chamfer=0.00615  InlRat=0.731  AlgErr=0.0282  Prims=2.5
+[15/16] stage4_lambda_fscale | fs1.0_lw0.3 | Chamfer=0.00299  InlRat=0.711  AlgErr=0.0129  Prims=2.8
+[12/16] stage4_lambda_fscale | fs0.7_lw0.5 | Chamfer=0.00257  InlRat=0.734  AlgErr=153.0447  Prims=3.0
+[8/16] stage4_lambda_fscale | fs0.5_lw0.5 | Chamfer=0.00269  InlRat=0.747  AlgErr=0.1510  Prims=3.0
+[4/16] stage4_lambda_fscale | fs0.3_lw0.5 | Chamfer=0.00313  InlRat=0.699  AlgErr=0.0135  Prims=2.8
+[16/16] stage4_lambda_fscale | fs1.0_lw0.5 | Chamfer=0.00433  InlRat=0.726  AlgErr=0.0201  Prims=2.8
+
+  >>> Best for stage4_lambda_fscale: chamfer=0.002461
+    f_scale = 0.5
+    lambda_weight = 0.3
+
+======================================================================
+  stage5_chamfer_max  (5 combinations)
+  Searching : chamfer_max
+  Baseline  : {'chamfer_max': 0.15}
+======================================================================
+[2/5] stage5_chamfer_max | chmax0.12 | Chamfer=0.00286  InlRat=0.717  AlgErr=0.0124  Prims=3.0
+[3/5] stage5_chamfer_max | chmax0.15 | Chamfer=0.00275  InlRat=0.714  AlgErr=0.0143  Prims=3.0
+[1/5] stage5_chamfer_max | chmax0.1 | Chamfer=0.00290  InlRat=0.742  AlgErr=0.0131  Prims=3.0
+[5/5] stage5_chamfer_max | chmax0.25 | Chamfer=0.00383  InlRat=0.748  AlgErr=0.0667  Prims=3.2
+[4/5] stage5_chamfer_max | chmax0.2 | Chamfer=0.00325  InlRat=0.740  AlgErr=0.0129  Prims=3.2
+
+  >>> Best for stage5_chamfer_max: chamfer=0.002748
+    chamfer_max = 0.15
+
+======================================================================
+  stage6_graph  (16 combinations)
+  Searching : graph_coherency_consistency_thresh, graph_normal_coherency_thresh
+  Baseline  : {'graph_coherency_consistency_thresh': 0.85, 'graph_normal_coherency_thresh': 0.5}
+======================================================================
+[2/16] stage6_graph | gcct0.7_gnct0.5 | Chamfer=0.00497  InlRat=0.730  AlgErr=0.0143  Prims=2.8
+[4/16] stage6_graph | gcct0.7_gnct0.85 | Chamfer=0.00399  InlRat=0.734  AlgErr=0.0120  Prims=2.2
+[3/16] stage6_graph | gcct0.7_gnct0.7 | Chamfer=0.00311  InlRat=0.716  AlgErr=0.0115  Prims=2.2
+[11/16] stage6_graph | gcct0.95_gnct0.7 | Chamfer=0.00287  InlRat=0.757  AlgErr=0.0127  Prims=3.0
+[12/16] stage6_graph | gcct0.95_gnct0.85 | Chamfer=0.00299  InlRat=0.741  AlgErr=0.0187  Prims=3.0
+[9/16] stage6_graph | gcct0.95_gnct0.3 | Chamfer=0.00413  InlRat=0.716  AlgErr=0.0145  Prims=2.5
+[1/16] stage6_graph | gcct0.7_gnct0.3 | Chamfer=0.00330  InlRat=0.719  AlgErr=0.0885  Prims=2.5
+[8/16] stage6_graph | gcct0.85_gnct0.85 | Chamfer=0.00285  InlRat=0.746  AlgErr=0.0128  Prims=3.0
+[5/16] stage6_graph | gcct0.85_gnct0.3 | Chamfer=0.00386  InlRat=0.703  AlgErr=0.0264  Prims=2.8
+[10/16] stage6_graph | gcct0.95_gnct0.5 | Chamfer=0.00275  InlRat=0.750  AlgErr=0.0159  Prims=3.0
+[7/16] stage6_graph | gcct0.85_gnct0.7 | Chamfer=0.00346  InlRat=0.740  AlgErr=0.0131  Prims=3.0
+[6/16] stage6_graph | gcct0.85_gnct0.5 | Chamfer=0.00333  InlRat=0.742  AlgErr=0.0173  Prims=3.0
+[13/16] stage6_graph | gcctNone_gnct0.3 | Chamfer=0.00440  InlRat=0.707  AlgErr=0.0136  Prims=2.2
+[16/16] stage6_graph | gcctNone_gnct0.85 | Chamfer=0.01129  InlRat=0.716  AlgErr=153.0668  Prims=3.0
+[15/16] stage6_graph | gcctNone_gnct0.7 | Chamfer=0.00688  InlRat=0.743  AlgErr=0.0141  Prims=2.2
+[14/16] stage6_graph | gcctNone_gnct0.5 | Chamfer=0.00563  InlRat=0.722  AlgErr=0.0139  Prims=2.5
+
+  >>> Best for stage6_graph: chamfer=0.002754
+    graph_coherency_consistency_thresh = 0.95
+    graph_normal_coherency_thresh = 0.5
+
+======================================================================
+  stage7_misc  (27 combinations)
+  Searching : min_patch_size, no_improve_patience, normal_angle_thresh
+  Baseline  : {'min_patch_size': 20, 'no_improve_patience': 40, 'normal_angle_thresh': 60.0}
+======================================================================
+[10/27] stage7_misc | mps20_pat30_nat45.0 | Chamfer=0.00668  InlRat=0.786  AlgErr=0.0116  Prims=2.2
+[4/27] stage7_misc | mps10_pat40_nat45.0 | Chamfer=0.00688  InlRat=0.832  AlgErr=0.0210  Prims=2.0
+[1/27] stage7_misc | mps10_pat30_nat45.0 | Chamfer=0.00672  InlRat=0.830  AlgErr=0.0156  Prims=2.2
+[5/27] stage7_misc | mps10_pat40_nat60.0 | Chamfer=0.00296  InlRat=0.731  AlgErr=0.0636  Prims=2.5
+[2/27] stage7_misc | mps10_pat30_nat60.0 | Chamfer=0.00326  InlRat=0.744  AlgErr=0.4402  Prims=2.8
+[11/27] stage7_misc | mps20_pat30_nat60.0 | Chamfer=0.00324  InlRat=0.743  AlgErr=0.0145  Prims=3.0
+[6/27] stage7_misc | mps10_pat40_nat75.0 | Chamfer=0.00340  InlRat=0.784  AlgErr=1.3393  Prims=3.0
+[9/27] stage7_misc | mps10_pat60_nat75.0 | Chamfer=0.00351  InlRat=0.742  AlgErr=0.0153  Prims=2.8
+[8/27] stage7_misc | mps10_pat60_nat60.0 | Chamfer=0.00264  InlRat=0.747  AlgErr=0.0122  Prims=3.0
+[3/27] stage7_misc | mps10_pat30_nat75.0 | Chamfer=0.00315  InlRat=0.720  AlgErr=0.0147  Prims=2.5
+[7/27] stage7_misc | mps10_pat60_nat45.0 | Chamfer=0.00742  InlRat=0.770  AlgErr=0.0167  Prims=2.8
+[12/27] stage7_misc | mps20_pat30_nat75.0 | Chamfer=0.00271  InlRat=0.760  AlgErr=0.0132  Prims=3.0
+[13/27] stage7_misc | mps20_pat40_nat45.0 | Chamfer=0.00673  InlRat=0.799  AlgErr=0.0123  Prims=2.2
+[22/27] stage7_misc | mps30_pat40_nat45.0 | Chamfer=0.00712  InlRat=0.751  AlgErr=0.0140  Prims=2.2
+[16/27] stage7_misc | mps20_pat60_nat45.0 | Chamfer=0.00661  InlRat=0.808  AlgErr=0.0122  Prims=2.2
+[14/27] stage7_misc | mps20_pat40_nat60.0 | Chamfer=0.00304  InlRat=0.750  AlgErr=0.0142  Prims=3.0
+[19/27] stage7_misc | mps30_pat30_nat45.0 | Chamfer=0.00731  InlRat=0.790  AlgErr=0.0168  Prims=2.5
+[17/27] stage7_misc | mps20_pat60_nat60.0 | Chamfer=0.00285  InlRat=0.744  AlgErr=0.0134  Prims=3.0
+[15/27] stage7_misc | mps20_pat40_nat75.0 | Chamfer=0.00354  InlRat=0.771  AlgErr=0.0132  Prims=3.0
+[18/27] stage7_misc | mps20_pat60_nat75.0 | Chamfer=0.00326  InlRat=0.776  AlgErr=0.0136  Prims=3.0
+[20/27] stage7_misc | mps30_pat30_nat60.0 | Chamfer=0.00255  InlRat=0.757  AlgErr=0.0125  Prims=3.0
+[23/27] stage7_misc | mps30_pat40_nat60.0 | Chamfer=0.00297  InlRat=0.766  AlgErr=0.0123  Prims=3.0
+[25/27] stage7_misc | mps30_pat60_nat45.0 | Chamfer=0.00746  InlRat=0.779  AlgErr=0.0132  Prims=2.5
+[26/27] stage7_misc | mps30_pat60_nat60.0 | Chamfer=0.00327  InlRat=0.783  AlgErr=0.0131  Prims=3.0
+[27/27] stage7_misc | mps30_pat60_nat75.0 | Chamfer=0.00364  InlRat=0.710  AlgErr=0.0135  Prims=3.0
+[24/27] stage7_misc | mps30_pat40_nat75.0 | Chamfer=0.00293  InlRat=0.683  AlgErr=0.0167  Prims=3.0
+[21/27] stage7_misc | mps30_pat30_nat75.0 | Chamfer=0.00245  InlRat=0.690  AlgErr=4.2488  Prims=2.8
+
+  >>> Best for stage7_misc: chamfer=0.002451
+    min_patch_size = 30
+    no_improve_patience = 30
+    normal_angle_thresh = 75.0
+
+######################################################################
+STAGED GRID SEARCH COMPLETE
+######################################################################
+
+  stage1_eps_tau  (best avg chamfer = 0.002887)
+    eps = 0.05
+    f1_tau = 0.4
+
+  stage2_residual_type  (best avg chamfer = 0.003243)
+    residual_type = radial
+
+  stage3_inliers_m  (best avg chamfer = 0.002650)
+    m = 150
+    min_inliers = 30
+
+  stage4_lambda_fscale  (best avg chamfer = 0.002461)
+    f_scale = 0.5
+    lambda_weight = 0.3
+
+  stage5_chamfer_max  (best avg chamfer = 0.002748)
+    chamfer_max = 0.15
+
+  stage6_graph  (best avg chamfer = 0.002754)
+    graph_coherency_consistency_thresh = 0.95
+    graph_normal_coherency_thresh = 0.5
+
+  stage7_misc  (best avg chamfer = 0.002451)
+    min_patch_size = 30
+    no_improve_patience = 30
+    normal_angle_thresh = 75.0
+
+======================================================================
+FINAL ACCUMULATED BEST CONFIG:
+  chamfer_max                                   = 0.15
+  eps                                           = 0.05
+  f1_tau                                        = 0.4
+  f_scale                                       = 0.5
+  graph_coherency_consistency_thresh            = 0.95
+  graph_normal_coherency_thresh                 = 0.5
+  lambda_weight                                 = 0.3
+  m                                             = 150
+  min_inliers                                   = 30
+  min_patch_size                                = 30
+  no_improve_patience                           = 30
+  normal_angle_thresh                           = 75.0
+  residual_type                                 = radial

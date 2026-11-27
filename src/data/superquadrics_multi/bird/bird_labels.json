@@ -1,0 +1,127 @@
+[
+    {
+        "instance_id": 0,
+        "name": "Rugby_Oval_1",
+        "shape_class": "Rugby_Oval",
+        "parameters": {
+            "a1": 3.343,
+            "a2": 1.783,
+            "a3": 1.783,
+            "eps1": 1.0,
+            "eps2": 1.0
+        },
+        "pose": {
+            "translation_xyz": [
+                0.0,
+                0.0,
+                0.0
+            ],
+            "rotation_euler_xyz": [
+                -3.25,
+                44.25,
+                0.0
+            ],
+            "scale_factor": 2.2287
+        }
+    },
+    {
+        "instance_id": 1,
+        "name": "Sphere_1",
+        "shape_class": "Sphere",
+        "parameters": {
+            "a1": 1.2822,
+            "a2": 1.2822,
+            "a3": 1.2822,
+            "eps1": 1.0,
+            "eps2": 1.0
+        },
+        "pose": {
+            "translation_xyz": [
+                -2.2333,
+                0.0083,
+                3.0333
+            ],
+            "rotation_euler_xyz": [
+                0.0,
+                0.0,
+                0.0
+            ],
+            "scale_factor": 1.2822
+        }
+    },
+    {
+        "instance_id": 2,
+        "name": "Double_Cone_1",
+        "shape_class": "Double_Cone",
+        "parameters": {
+            "a1": 0.6881,
+            "a2": 0.6881,
+            "a3": 1.0322,
+            "eps1": 2.0,
+            "eps2": 1.0
+        },
+        "pose": {
+            "translation_xyz": [
+                -3.0833,
+                -0.025,
+                3.0
+            ],
+            "rotation_euler_xyz": [
+                0.5,
+                -88.25,
+                0.0
+            ],
+            "scale_factor": 0.6881
+        }
+    },
+    {
+        "instance_id": 3,
+        "name": "Smooth_Cushion_1",
+        "shape_class": "Smooth_Cushion",
+        "parameters": {
+            "a1": 0.6444,
+            "a2": 0.4296,
+            "a3": 0.2685,
+            "eps1": 0.5,
+            "eps2": 0.5
+        },
+        "pose": {
+            "translation_xyz": [
+                0.825,
+                -0.5333,
+                -2.4583
+            ],
+            "rotation_euler_xyz": [
+                0.0,
+                0.0,
+                0.0
+            ],
+            "scale_factor": 0.537
+        }
+    },
+    {
+        "instance_id": 4,
+        "name": "Smooth_Cushion_2",
+        "shape_class": "Smooth_Cushion",
+        "parameters": {
+            "a1": 0.6444,
+            "a2": 0.4296,
+            "a3": 0.2685,
+            "eps1": 0.5,
+            "eps2": 0.5
+        },
+        "pose": {
+            "translation_xyz": [
+                0.85,
+                0.5583,
+                -2.5
+            ],
+            "rotation_euler_xyz": [
+                0.0,
+                0.0,
+                0.0
+            ],
+            "scale_factor": 0.537
+        }
+    }
+]

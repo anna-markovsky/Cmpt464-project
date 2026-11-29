@@ -2007,6 +2007,7 @@ def sequential_RANSAC(
         # deterministically — no random RANSAC exploration of the
         # whole cloud, no risk of MSS bridging primitives.
         ccs_global = _connected_components(G_full, remaining_idx)
+        print("graph radius:", _r_full, "| components:", len(ccs_global), "| sizes:", [len(c) for c in ccs_global[:10]])
         # Merge CCs that are spatially close — handles thin primitives
         # (e.g. brick) whose top/bottom faces fall into separate CCs
         # because the graph radius can't bridge their thickness through
@@ -2123,7 +2124,7 @@ def sequential_RANSAC(
         # sharp-cube fit before this fix.
         from .sampling import sample_superquadric_surface
         from scipy.spatial import cKDTree as _cKDTree
-        removal_eps_factor = 1.5
+        removal_eps_factor = 1.0
         try:
             surface_pts = sample_superquadric_surface(params, n_points=200)
             surface_tree = _cKDTree(surface_pts)

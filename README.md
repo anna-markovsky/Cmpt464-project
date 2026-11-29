@@ -1,5 +1,5 @@
 <div align="center">
-
+**Note: this was cloned from IACV_Geometric_Primitive_Fitting_3D repo.**
 # Geometric-Aware Inlier Refinement for Robust 3D Primitive Fitting
 
 **Turning noisy point clouds into clean, editable geometric solids — even when the data is sharp-edged, overlapping, or 30% outliers.**

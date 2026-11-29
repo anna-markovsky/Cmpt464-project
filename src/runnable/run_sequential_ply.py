@@ -1,0 +1,234 @@
+import sys
+import numpy as np
+
+import open3d as o3d
+import matplotlib.pyplot as plt
+from pathlib import Path
+
+# Allow running as `python src/runnable/run_sequential_ply.py`
+SRC_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(SRC_DIR))
+
+from sq_fitting.io import load_stl_as_point_cloud
+from sq_fitting.solvers import sequential_RANSAC
+from sq_fitting.visualization import plot_superquadric_fit
+from scipy.spatial import cKDTree
+
+
+# -- Configuration ------------------------------------------------------------
+# Mirrors run_sequential_synthetic.py — same pipeline tuning applies to real
+# STL meshes as to the synthetic dataset.
+# Ardilla : 37384
+# Circles Together: 1344040
+# Bird: 131969
+
+STL_FILE    = SRC_DIR / "data" / "ply_files" / "surface_points.ply" #This is hardcoded to sofa TODO: make this robust and not hardcoded
+
+N_POINTS    = 2000     # points sampled from the STL surface
+MAX_MODELS  = 15       # extra slots absorb chamfer/coverage skip retries
+MIN_INLIERS = 15       # stop if best model has fewer inliers
+RANSAC_M    = 200      # RANSAC iterations per primitive (run in parallel). Higher than synthetic default — STLs of curved open surfaces (e.g. heart lobes) often need more trials to find an MSS sample that yields a non-degenerate fit.
+EPS         = 0.035     # inlier threshold in normalised [0,1] coords
+LAMBDA_WEIGHT       = 0.3
+LOSS                = "soft_l1"
+F_SCALE             = 0.5
+PATIENCE            = 40
+MAX_ASPECT_RATIO    = 12.0  # tolerates flat coins (~10:1) and bricks (~4:1)
+NORMAL_ANGLE_THRESH = 75.0
+CHAMFER_MAX         = 0.15
+RESIDUAL_TYPE       = "radial"   # "algebraic" (ε∈[0.3,1.3], smooth shapes only) or "radial" (ε∈[0.1,2.0], handles sharp cubes/bricks/octahedra)
+GRAPH_NORMAL_COHERENCY = 0.5     # |n_i·n_j| < this is a candidate edge to drop. 0.0 disables coherency.
+GRAPH_COHERENCY_CONSISTENCY = 0.1  # ADAPTIVE mode: low-coherency edge cut only when both endpoints sit in *smooth* regions. Sharp single-primitive corners survive (mixed normals lower local consistency); inter-primitive junctions still cut.
+MSS_SIZE              = 40       # total points per RANSAC minimal sample (~4× the 11 SQ params)
+LOCAL_K_PATCHES       = 12       # MSS draws from this many nearest patches around a random seed
+LAMBDA_SIZE           = 0.05     # Solina volume penalty (radial residual only): pulls SQ to its tightest covering size
+LAMBDA_SURFACE        = 0.0      # surface→data half of chamfer in the LSQ loss: 0 disables (over-smooths sharp ε)
+N_SURFACE_SAMPLES     = 200      # # of surface samples per Jacobian when lambda_surface > 0
+MIN_CC_SIZE           = 20       # connectivity filter: keep ALL graph-CCs with ≥ this many inliers (legacy was largest CC only)
+MIN_PATCH_SIZE        = 20       # patch granularity
+CC_MERGE_DIST         = None     # merge spatially-close CCs into one primitive cluster (handles thin primitives split by graph radius). None → 1.5×graph_radius (auto). 0 → disable.
+
+
+# -- Load & sample point cloud from STL --------------------------------------
+print(f"Loading {STL_FILE.name} ...")
+
+pcd = o3d.io.read_point_cloud(STL_FILE)
+points = np.asarray(pcd.points)
+print("Number of points:", points.shape[0])
+print("Point array shape:", points.shape)
+pcd.estimate_normals(
+    search_param=o3d.geometry.KDTreeSearchParamHybrid(
+        radius=0.05,
+        max_nn=30
+    )
+)
+bbox = points.max(axis=0) - points.min(axis=0)
+scale = float(np.max(bbox))
+points_norm = (points - points.min(axis=0)) / scale
+
+# measure spacing in normalised units
+d, _ = cKDTree(points_norm).query(points_norm, k=2)
+spacing = float(np.median(d[:, 1]))
+print("median spacing:", spacing)
+
+# normals computed in normalised coordinates
+pcd_n = o3d.geometry.PointCloud()
+pcd_n.points = o3d.utility.Vector3dVector(points_norm)
+pcd_n.estimate_normals(
+    search_param=o3d.geometry.KDTreeSearchParamHybrid(radius=4 * spacing, max_nn=30)
+)
+normals = np.asarray(pcd_n.normals)
+
+EPS = 2.5 * spacing
+
+normals = np.asarray(pcd.normals)
+#points, normals = load_stl_as_point_cloud(str(STL_FILE), n_points=N_POINTS, seed=0)
+
+# Normalise to unit bounding-box so EPS is meaningful regardless of STL units
+bbox = points.max(axis=0) - points.min(axis=0)
+scale = float(np.max(bbox))
+points_norm = (points - points.min(axis=0)) / scale
+bbox_min = points.min(axis=0)
+bbox_max = points.max(axis=0)
+bbox_size = bbox_max - bbox_min
+
+print("Bounding box min:", bbox_min)
+print("Bounding box max:", bbox_max)
+print("Bounding box size:", bbox_size)
+print(f"  Sampled {len(points_norm)} points  |  "
+      f"bbox after normalisation: {points_norm.max(axis=0) - points_norm.min(axis=0)}")
+
+
+# -- Run sequential GAIR-RANSAC ----------------------------------------------
+
+models = sequential_RANSAC(
+    points_norm,
+    normals,
+    eps=EPS,
+    max_models=MAX_MODELS,
+    min_inliers=MIN_INLIERS,
+    m=RANSAC_M,
+    seed=0,
+    verbose=True,
+    plot_intermediate=True,
+    improvement_plot=False,
+    lambda_weight=LAMBDA_WEIGHT,
+    loss=LOSS,
+    f_scale=F_SCALE,
+    no_improve_patience=PATIENCE,
+    refinement_mode="e1_e2",
+    max_aspect_ratio=MAX_ASPECT_RATIO,
+    normal_angle_thresh=NORMAL_ANGLE_THRESH,
+    chamfer_max=CHAMFER_MAX,
+    residual_type=RESIDUAL_TYPE,
+    graph_normal_coherency_thresh=GRAPH_NORMAL_COHERENCY,
+    graph_coherency_consistency_thresh=GRAPH_COHERENCY_CONSISTENCY,
+    mss_size=MSS_SIZE,
+    local_k_patches=LOCAL_K_PATCHES,
+    lambda_size=LAMBDA_SIZE,
+    lambda_surface=LAMBDA_SURFACE,
+    n_surface_samples=N_SURFACE_SAMPLES,
+    min_cc_size=MIN_CC_SIZE,
+    min_patch_size=MIN_PATCH_SIZE,
+    cc_merge_dist=CC_MERGE_DIST,
+)
+
+print(f"\nExtracted {len(models)} primitives.")
+for i, m in enumerate(models):
+    p = m["params"]
+    print(f"  Primitive {i+1}: {m['n_inliers']} inliers | "
+          f"scales=({p[0]:.3f},{p[1]:.3f},{p[2]:.3f}) | "
+          f"shape=({p[3]:.2f},{p[4]:.2f})")
+
+
+# -- Visualise ----------------------------------------------------------------
+
+# Comparison plot: full point cloud (greyscale) on the left, extracted-
+# primitive assignment on the right. Mirrors the synthetic runner — there's
+# no ground truth for an arbitrary STL, but seeing which points each fit
+# claimed reveals segmentation quality at a glance.
+fig_cmp = plt.figure(figsize=(14, 6))
+cmap = plt.cm.tab10
+
+ax_in = fig_cmp.add_subplot(1, 2, 1, projection="3d")
+ax_in.scatter(points_norm[:, 0], points_norm[:, 1], points_norm[:, 2],
+              c="dimgrey", s=6, alpha=0.7)
+ax_in.set_title(f"Input cloud ({len(points_norm)} pts)")
+ax_in.set_xlabel("x"); ax_in.set_ylabel("y"); ax_in.set_zlabel("z")
+
+ax_ex = fig_cmp.add_subplot(1, 2, 2, projection="3d")
+assignment = np.full(len(points_norm), -1, dtype=int)
+for i, m in enumerate(models):
+    assignment[m["inlier_indices"]] = i
+unassigned_mask = assignment == -1
+ax_ex.scatter(
+    points_norm[unassigned_mask, 0], points_norm[unassigned_mask, 1], points_norm[unassigned_mask, 2],
+    c="lightgrey", s=6, alpha=0.5, label="unassigned",
+)
+for i in range(len(models)):
+    mask = assignment == i
+    ax_ex.scatter(
+        points_norm[mask, 0], points_norm[mask, 1], points_norm[mask, 2],
+        c=[cmap(i % 10)], s=10, alpha=0.95, label=f"Primitive {i+1}",
+    )
+ax_ex.set_title(f"Extracted ({len(models)} primitives)")
+ax_ex.legend(loc="upper right", fontsize=7, markerscale=2)
+ax_ex.set_xlabel("x"); ax_ex.set_ylabel("y"); ax_ex.set_zlabel("z")
+
+plt.tight_layout()
+_save_stem = STL_FILE.stem
+_out_dir = SRC_DIR / "experiments" / "figure_results" / "multimodel_results"
+_out_dir.mkdir(exist_ok=True)
+fig_cmp.savefig(_out_dir / f"{_save_stem}__comparison.png", dpi=120, bbox_inches="tight")
+plt.show()
+
+if not models:
+    print("No primitives to plot.")
+    sys.exit(0)
+
+fig = plt.figure(figsize=(6 * len(models), 5))
+for i, m in enumerate(models):
+    ax = fig.add_subplot(1, len(models), i + 1, projection="3d")
+    plot_superquadric_fit(
+        data=points_norm,
+        params=m["params"],
+        inliers=m["inlier_indices"],
+        title=f"Primitive {i+1} ({m['n_inliers']} pts)",
+        ax=ax,
+        show=False,
+    )
+
+plt.tight_layout()
+fig.savefig(_out_dir / f"{_save_stem}__per_primitive.png", dpi=120, bbox_inches="tight")
+plt.show()
+
+
+# -- SQ-surface overlay: cloud + fitted surfaces ---------------------------
+# No ground truth available for arbitrary STLs, so this single-panel view
+# just overlays the fitted SQ surface samples on the input cloud.
+
+from sq_fitting.sampling import sample_superquadric_surface
+
+fig_surf = plt.figure(figsize=(8, 7))
+ax_fit = fig_surf.add_subplot(1, 1, 1, projection="3d")
+ax_fit.scatter(points_norm[:, 0], points_norm[:, 1], points_norm[:, 2],
+               c="lightgrey", s=4, alpha=0.4)
+for i, m in enumerate(models):
+    try:
+        surf = sample_superquadric_surface(m["params"], n_points=600)
+    except Exception:
+        continue
+    color = cmap(i % 10)
+    ax_fit.scatter(surf[:, 0], surf[:, 1], surf[:, 2], c=[color], s=3, alpha=0.6,
+                   label=f"Primitive {i+1}")
+ax_fit.set_title(f"Fitted SQ surfaces over input cloud ({len(models)} primitives)")
+ax_fit.legend(loc="upper right", fontsize=7, markerscale=2)
+ax_fit.set_xlabel("x"); ax_fit.set_ylabel("y"); ax_fit.set_zlabel("z")
+
+plt.tight_layout()
+fig_surf.savefig(_out_dir / f"{_save_stem}__surfaces.png", dpi=120, bbox_inches="tight")
+print(f"\nSaved figures to: {_out_dir}/")
+print(f"  {_save_stem}__comparison.png")
+print(f"  {_save_stem}__per_primitive.png")
+print(f"  {_save_stem}__surfaces.png")
+plt.show()

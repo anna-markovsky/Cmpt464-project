@@ -849,7 +849,6 @@ def _ransac_single_trial(
 
     return params_j, inliers_j
 
-
 #--------------------------------------------------------------------------------------------------
 def singlemodel_RANSAC(
     data,
@@ -923,7 +922,7 @@ def singlemodel_RANSAC(
         
     if precomputed_graph is not None:
         G = precomputed_graph
-        r = 0.0 # dummy
+        r = None # dummy
     else:
         G, r = initializeGraph(
             P, m=30, r_factor=0.05,
@@ -940,7 +939,8 @@ def singlemodel_RANSAC(
 
     # Graph info output
     if verbose:
-        print(f"  Radius r = {r:.6f} (r_factor * bounding-box diagonal)")
+        if (r is not None) :
+            print(f"  Radius r = {r:.6f} (r_factor * bounding-box diagonal)")
         print(f"  G is a list of length {len(G)} (one list of neighbour indices per point)")
     if plot_graph == True and precomputed_graph is None:
         plot_graph_3d(data, G, r, edge_subsample=0.2, show=True)
@@ -1335,8 +1335,8 @@ def singlemodel_RANSAC(
                 )
                 if exp_inliers.size <= best_inliers.size:
                     break  # converged — no growth this iteration
-                # Refit on the expanded inlier set, warm-starting from
-                # current best_params (we know the basin).
+            #    # Refit on the expanded inlier set, warm-starting from
+            #    # current best_params (we know the basin).
                 exp_cluster = P[exp_inliers]
                 exp_normals = N[exp_inliers] if N is not None else None
                 exp_refit = fitGeometricModel(
@@ -1363,12 +1363,29 @@ def singlemodel_RANSAC(
                 )
                 if not exp_ok:
                     break
+                exp_cd = float(
+                    evaluate_fit_chamfer(exp_refit, P[exp_inliers])
+                )
+
+                current_cd = float(
+                    evaluate_fit_chamfer(best_params, P[best_inliers])
+                )
+
+                if exp_cd >= current_cd:
+                    if verbose:
+                        print(
+                            f"  [expand rejected] Chamfer worsened: "
+                            f"{current_cd:.5f} -> {exp_cd:.5f}"
+                        )
+                    break        
+                best_params = exp_refit
+                best_inliers = exp_inliers
+                # Add additional section to compare chamfer score
                 if verbose:
                     print(f"  [expand {_expand_iter+1}] inliers "
                           f"{best_inliers.size} -> {exp_inliers.size} | "
                           f"e=({exp_e1:.2f},{exp_e2:.2f})")
-                best_params = exp_refit
-                best_inliers = exp_inliers
+
 
     # Coverage check: inliers must span ≥15% of each fitted axis in canonical
     # frame. Rejects fits whose surface merely clips a small patch of points.
@@ -1482,7 +1499,6 @@ def singlemodel_RANSAC(
 
     return best_params, best_inliers
 
-
 #--------------------------------------------------------------------------------------------------
 def _approx_sq_surface_area(params: np.ndarray) -> float:
     """
@@ -1495,7 +1511,6 @@ def _approx_sq_surface_area(params: np.ndarray) -> float:
     p = 1.6
     sa = 4 * np.pi * ((a1 * a2) ** p + (a1 * a3) ** p + (a2 * a3) ** p) ** (1.0 / p) / 3.0
     return max(sa, 1e-9)
-
 
 #--------------------------------------------------------------------------------------------------
 def filter_primitives_by_inlier_density(
@@ -1956,7 +1971,7 @@ def sequential_RANSAC(
     # Build the radius-coherency graph once and pass subset views into each
     # sequential iteration's `singlemodel_RANSAC` call. Avoids ~30-50% of
     # per-iteration cost (KD-tree + neighbourhood scan + edge enumeration).
-    gnct = ransac_kwargs.get("graph_normal_coherency_thresh", 0.0)
+    gnct = ransac_kwargs.get("graph_normal_coherency_thresh", 0.5)
     gcct = ransac_kwargs.get("graph_coherency_consistency_thresh", None)
     # `cc_merge_dist` is sequential-only; pop so it isn't forwarded to
     # singlemodel_RANSAC (which doesn't accept it).
@@ -1974,6 +1989,8 @@ def sequential_RANSAC(
     if verbose:
         mode = "adaptive" if gcct is not None and gnct > 0 else ("strict" if gnct > 0 else "off")
         print(f"[Sequential] Precomputing graph on full cloud (N={N_orig}, coherency={mode}) ...")
+    gnct = ransac_kwargs.get("graph_normal_coherency_thresh", 0.0)
+
     G_full, _r_full = initializeGraph(
         P, m=30, r_factor=0.05,
         normals=N, normal_coherency_thresh=gnct,
@@ -2133,10 +2150,16 @@ def sequential_RANSAC(
             d_to_surf = np.full(len(remaining_idx), np.inf)
         f_rem = implicit_f_minus_one(params, P[remaining_idx])
         shell_global = remaining_idx[
-            (d_to_surf < removal_eps_factor * eps) | (f_rem < 0.0)
-        ]
-        to_remove = np.union1d(inliers_global, shell_global)
+            (d_to_surf < removal_eps_factor * eps)]
+        #to_remove = np.union1d(inliers_global, shell_global)
+        to_remove = np.asarray(inliers_global, dtype=int)
+
         if verbose:
+            print(
+                f"  [Sequential] Removing {to_remove.size} inlier points "
+                f"(no surface-shell removal)."
+            )
+
             print(f"  [Sequential] Removing {to_remove.size} points "
                   f"(inliers + F<1 + d_to_surf<{removal_eps_factor}·eps).")
         remaining_idx = np.setdiff1d(remaining_idx, to_remove, assume_unique=True)

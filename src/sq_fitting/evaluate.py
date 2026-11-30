@@ -57,7 +57,7 @@ def evaluate_union(
     else:
         f_score = 0.0
 
-        
+    print("Evalutation Metrics: ")    
     print(f"Chamfer L1: {chamfer_l1:.6f}")
     print(f"Chamfer L2: {chamfer_l2:.6f}")
     print(f"Hausdorff: {hausdorff:.6f}")

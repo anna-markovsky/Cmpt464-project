@@ -17,3 +17,4 @@ grid_search_log.txt
 test_functions/multimodel_grid_search_log.txt
 extras/blog/
 
+.venv/

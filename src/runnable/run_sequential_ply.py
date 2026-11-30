@@ -4,7 +4,6 @@ import numpy as np
 import open3d as o3d
 import matplotlib.pyplot as plt
 from pathlib import Path
-
 # Allow running as `python src/runnable/run_sequential_ply.py`
 SRC_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SRC_DIR))
@@ -28,7 +27,7 @@ N_POINTS    = 2000     # points sampled from the STL surface
 MAX_MODELS  = 15       # extra slots absorb chamfer/coverage skip retries
 MIN_INLIERS = 15       # stop if best model has fewer inliers
 RANSAC_M    = 200      # RANSAC iterations per primitive (run in parallel). Higher than synthetic default — STLs of curved open surfaces (e.g. heart lobes) often need more trials to find an MSS sample that yields a non-degenerate fit.
-EPS         = 0.035     # inlier threshold in normalised [0,1] coords
+EPS         = 0.025     # inlier threshold in normalised [0,1] coords
 LAMBDA_WEIGHT       = 0.3
 LOSS                = "soft_l1"
 F_SCALE             = 0.5
@@ -58,7 +57,7 @@ print("Number of points:", points.shape[0])
 print("Point array shape:", points.shape)
 pcd.estimate_normals(
     search_param=o3d.geometry.KDTreeSearchParamHybrid(
-        radius=0.05,
+        radius=0.025,
         max_nn=30
     )
 )
@@ -232,3 +231,12 @@ print(f"  {_save_stem}__comparison.png")
 print(f"  {_save_stem}__per_primitive.png")
 print(f"  {_save_stem}__surfaces.png")
 plt.show()
+accepted_params = [m["params"] for m in models]
+from sq_fitting.evaluate import evaluate_union
+for threshold in [0.01, 0.02, 0.04]:
+    evaluation = evaluate_union(
+        original_points=points_norm,
+        fitted_params=accepted_params,
+        n_samples_per_primitive=2000,
+        threshold=threshold,
+    )

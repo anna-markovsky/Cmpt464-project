@@ -19,3 +19,6 @@ extras/blog/
 
 .venv/
 venv/
+
+# Mac-only file
+.DS_Store

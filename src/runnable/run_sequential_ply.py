@@ -1,8 +1,7 @@
 import sys
 import numpy as np
-
-import open3d as o3d
 import matplotlib.pyplot as plt
+
 from pathlib import Path
 # Allow running as `python src/runnable/run_sequential_ply.py`
 SRC_DIR = Path(__file__).resolve().parent.parent
@@ -11,7 +10,7 @@ sys.path.insert(0, str(SRC_DIR))
 from sq_fitting.io import load_stl_as_point_cloud
 from sq_fitting.solvers import sequential_RANSAC
 from sq_fitting.visualization import plot_superquadric_fit
-from scipy.spatial import cKDTree
+from sq_fitting.process_ply import process_ply
 
 
 # -- Configuration ------------------------------------------------------------
@@ -48,57 +47,10 @@ MIN_PATCH_SIZE        = 20       # patch granularity
 CC_MERGE_DIST         = None     # merge spatially-close CCs into one primitive cluster (handles thin primitives split by graph radius). None → 1.5×graph_radius (auto). 0 → disable.
 
 
-# -- Load & sample point cloud from STL --------------------------------------
-print(f"Loading {STL_FILE.name} ...")
-
-pcd = o3d.io.read_point_cloud(STL_FILE)
-points = np.asarray(pcd.points)
-print("Number of points:", points.shape[0])
-print("Point array shape:", points.shape)
-pcd.estimate_normals(
-    search_param=o3d.geometry.KDTreeSearchParamHybrid(
-        radius=0.025,
-        max_nn=30
-    )
-)
-bbox = points.max(axis=0) - points.min(axis=0)
-scale = float(np.max(bbox))
-points_norm = (points - points.min(axis=0)) / scale
-
-# measure spacing in normalised units
-d, _ = cKDTree(points_norm).query(points_norm, k=2)
-spacing = float(np.median(d[:, 1]))
-print("median spacing:", spacing)
-
-# normals computed in normalised coordinates
-pcd_n = o3d.geometry.PointCloud()
-pcd_n.points = o3d.utility.Vector3dVector(points_norm)
-pcd_n.estimate_normals(
-    search_param=o3d.geometry.KDTreeSearchParamHybrid(radius=4 * spacing, max_nn=30)
-)
-normals = np.asarray(pcd_n.normals)
-
-EPS = 2.5 * spacing
-
-normals = np.asarray(pcd.normals)
-#points, normals = load_stl_as_point_cloud(str(STL_FILE), n_points=N_POINTS, seed=0)
-
-# Normalise to unit bounding-box so EPS is meaningful regardless of STL units
-bbox = points.max(axis=0) - points.min(axis=0)
-scale = float(np.max(bbox))
-points_norm = (points - points.min(axis=0)) / scale
-bbox_min = points.min(axis=0)
-bbox_max = points.max(axis=0)
-bbox_size = bbox_max - bbox_min
-
-print("Bounding box min:", bbox_min)
-print("Bounding box max:", bbox_max)
-print("Bounding box size:", bbox_size)
-print(f"  Sampled {len(points_norm)} points  |  "
-      f"bbox after normalisation: {points_norm.max(axis=0) - points_norm.min(axis=0)}")
-
-
 # -- Run sequential GAIR-RANSAC ----------------------------------------------
+# Import and normalize the .ply file
+points_norm, normals, spacing = process_ply(STL_FILE)
+EPS = 2.5 * spacing
 
 models = sequential_RANSAC(
     points_norm,

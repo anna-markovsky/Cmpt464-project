@@ -1,7 +1,8 @@
-<div align="center">
-**Note: this was cloned from IACV_Geometric_Primitive_Fitting_3D repo.**
-# Geometric-Aware Inlier Refinement for Robust 3D Primitive Fitting
+> Project Note: this was cloned from [the original repo.](https://github.com/JasminSpinetto/IACV_Geometric_Primitive_Fitting_3D)
 
+<div align="center">
+
+# Geometric-Aware Inlier Refinement for Robust 3D Primitive Fitting
 **Turning noisy point clouds into clean, editable geometric solids — even when the data is sharp-edged, overlapping, or 30% outliers.**
 
 Extensions to **GAIR-RANSAC** (STAG 2025) for robust superquadric decomposition of real 3D data.
@@ -106,12 +107,14 @@ A full gallery of synthetic scenes, noise sweeps and all 10 real meshes lives in
 
 ## ⚡ Quick start
 
+> Project Note: Open3D is used to import the .ply file. Open3D isn't available on Python 3.15 (the latest version). A workaround is to use pyenv (or pyenv-win on Windows) to download and switch to an older version of Python (3.14).
+
 ```bash
-git clone https://github.com/JasminSpinetto/IACV_Geometric_Primitive_Fitting_3D.git
+git clone https://github.com/anna-markovsky/Cmpt464-project
 cd IACV_Geometric_Primitive_Fitting_3D
 pip install -r requirements.txt        # numpy, scipy, matplotlib, plotly
-pip install PyMaxflow                   # graph-cut solver
-pip install -e .                        # installs the sq_fitting package
+pip install PyMaxflow                  # graph-cut solver
+pip install -e .                       # installs the sq_fitting package (Project Note: also Open3D)
 ```
 
 Generate data, then run the sequential multi-model fitter:

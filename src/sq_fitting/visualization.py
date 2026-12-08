@@ -4,7 +4,7 @@ from mpl_toolkits.mplot3d import Axes3D
 from mpl_toolkits.mplot3d.art3d import Line3DCollection
 from scipy.spatial.transform import Rotation as _Rotation
 
-from .sampling import sample_superquadric_point_cloud
+from .sampling import sample_superquadric_point_cloud, sample_sphere_surface
 
 
 def plot_point_cloud(points, title="Superquadric"):
@@ -225,7 +225,49 @@ def plot_normals_3d(
         plt.show()
 
     return ax
+def plot_sphere_fit(
+    data,
+    params,
+    inliers=None,
+    n_model_points=2500,
+    title=None,
+    ax=None,
+    show=True,
+):
+    """Same look as plot_superquadric_fit: gray = data, red = inliers, blue = sampled sphere.
+    params = [cx, cy, cz, r]."""
+    P = np.asarray(data, dtype=float)
+    params = np.asarray(params, dtype=float).ravel()
+    model_pts = sample_sphere_surface(params, n_points=n_model_points)
 
+    created_fig = False
+    if ax is None:
+        fig = plt.figure(figsize=(9, 7))
+        ax = fig.add_subplot(111, projection="3d")
+        created_fig = True
+
+    if inliers is not None:
+        inliers = np.asarray(inliers, dtype=int)
+        ax.scatter(P[:, 0], P[:, 1], P[:, 2], s=3, c="gray", alpha=0.15, label="data (all)")
+        ax.scatter(P[inliers, 0], P[inliers, 1], P[inliers, 2], s=6, c="red", alpha=0.6, label="inliers")
+    else:
+        ax.scatter(P[:, 0], P[:, 1], P[:, 2], s=4, c="gray", alpha=0.4, label="data")
+
+    ax.scatter(model_pts[:, 0], model_pts[:, 1], model_pts[:, 2],
+               s=3, c="blue", alpha=0.35, label="fitted sphere (sampled)")
+
+    ax.set_xlabel("x"); ax.set_ylabel("y"); ax.set_zlabel("z")
+    if title is None:
+        c = params[:3]
+        title = f"Data + fitted sphere  (center=({c[0]:.2f},{c[1]:.2f},{c[2]:.2f}), r={params[3]:.3f})"
+    ax.set_title(title)
+    ax.set_box_aspect([1, 1, 1])
+
+    if created_fig:
+        plt.tight_layout()
+        if show:
+            plt.show()
+    return ax
 def plot_superquadric_fit(
     data,
     params,

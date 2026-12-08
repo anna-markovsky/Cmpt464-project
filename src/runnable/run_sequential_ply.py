@@ -9,7 +9,7 @@ sys.path.insert(0, str(SRC_DIR))
 
 from sq_fitting.io import load_stl_as_point_cloud
 from sq_fitting.solvers import sequential_RANSAC
-from sq_fitting.visualization import plot_superquadric_fit
+from sq_fitting.visualization import plot_superquadric_fit, plot_sphere_fit
 from sq_fitting.process_ply import process_ply
 
 
@@ -21,7 +21,7 @@ from sq_fitting.process_ply import process_ply
 # Bird: 131969
 
 STL_FILE    = SRC_DIR / "data" / "ply_files" / "surface_points.ply" #This is hardcoded to sofa TODO: make this robust and not hardcoded
-
+PRIMITIVE_TYPE = "sphere"
 N_POINTS    = 2000     # points sampled from the STL surface
 MAX_MODELS  = 15       # extra slots absorb chamfer/coverage skip retries
 MIN_INLIERS = 15       # stop if best model has fewer inliers
@@ -53,8 +53,9 @@ points_norm, normals, spacing = process_ply(STL_FILE)
 EPS = 2.5 * spacing
 
 models = sequential_RANSAC(
-    points_norm,
-    normals,
+    primitive_type=PRIMITIVE_TYPE,
+    data=points_norm,
+    normals=normals,
     eps=EPS,
     max_models=MAX_MODELS,
     min_inliers=MIN_INLIERS,
@@ -88,8 +89,8 @@ print(f"\nExtracted {len(models)} primitives.")
 for i, m in enumerate(models):
     p = m["params"]
     print(f"  Primitive {i+1}: {m['n_inliers']} inliers | "
-          f"scales=({p[0]:.3f},{p[1]:.3f},{p[2]:.3f}) | "
-          f"shape=({p[3]:.2f},{p[4]:.2f})")
+          f"scales=({p[0]:.3f},{p[1]:.3f},{p[2]:.3f}) | ")
+        #  f"shape=({p[3]:.2f},{p[4]:.2f})")
 
 
 # -- Visualise ----------------------------------------------------------------
@@ -140,14 +141,24 @@ if not models:
 fig = plt.figure(figsize=(6 * len(models), 5))
 for i, m in enumerate(models):
     ax = fig.add_subplot(1, len(models), i + 1, projection="3d")
-    plot_superquadric_fit(
-        data=points_norm,
-        params=m["params"],
-        inliers=m["inlier_indices"],
-        title=f"Primitive {i+1} ({m['n_inliers']} pts)",
-        ax=ax,
-        show=False,
-    )
+    if (PRIMITIVE_TYPE == "sphere"):
+        plot_sphere_fit(
+            data=points_norm,
+            params=m["params"],
+            inliers=m["inlier_indices"],
+            title=f"Primitive {i+1} ({m['n_inliers']} pts)",
+            ax=ax,
+            show=False,
+        )
+    else:
+        plot_superquadric_fit(
+            data=points_norm,
+            params=m["params"],
+            inliers=m["inlier_indices"],
+            title=f"Primitive {i+1} ({m['n_inliers']} pts)",
+            ax=ax,
+            show=False,
+        )
 
 plt.tight_layout()
 fig.savefig(_out_dir / f"{_save_stem}__per_primitive.png", dpi=120, bbox_inches="tight")
@@ -158,7 +169,7 @@ plt.show()
 # No ground truth available for arbitrary STLs, so this single-panel view
 # just overlays the fitted SQ surface samples on the input cloud.
 
-from sq_fitting.sampling import sample_superquadric_surface
+from sq_fitting.sampling import sample_superquadric_surface, sample_sphere_surface
 
 fig_surf = plt.figure(figsize=(8, 7))
 ax_fit = fig_surf.add_subplot(1, 1, 1, projection="3d")
@@ -166,7 +177,10 @@ ax_fit.scatter(points_norm[:, 0], points_norm[:, 1], points_norm[:, 2],
                c="lightgrey", s=4, alpha=0.4)
 for i, m in enumerate(models):
     try:
-        surf = sample_superquadric_surface(m["params"], n_points=600)
+        if (PRIMITIVE_TYPE == "sphere"):  
+            surf = sample_sphere_surface(m["params"], n_points=600)
+        else:
+            surf = sample_superquadric_surface(m["params"], n_points=600)
     except Exception:
         continue
     color = cmap(i % 10)
@@ -187,6 +201,7 @@ accepted_params = [m["params"] for m in models]
 from sq_fitting.evaluate import evaluate_union
 for threshold in [0.01, 0.02, 0.04]:
     evaluation = evaluate_union(
+        PRIMITIVE_TYPE,
         original_points=points_norm,
         fitted_params=accepted_params,
         n_samples_per_primitive=2000,

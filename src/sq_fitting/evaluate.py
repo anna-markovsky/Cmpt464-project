@@ -1,9 +1,10 @@
 import numpy as np
 from scipy.spatial import cKDTree
 
-from .sampling import sample_superquadric_surface
+from .sampling import sample_superquadric_surface, sample_sphere_surface
 
 def evaluate_union(
+    primitive_type,
     original_points,
     fitted_params,
     n_samples_per_primitive=2000,
@@ -16,10 +17,16 @@ def evaluate_union(
     model_points = []
 
     for params in fitted_params:
-        surface_points = sample_superquadric_surface(
-            params,
-            n_points=n_samples_per_primitive,
-        )
+        if (primitive_type == "sphere"): 
+            surface_points = sample_sphere_surface(
+                params,
+                n_points=n_samples_per_primitive,
+            )  
+        else:         
+            surface_points = sample_superquadric_surface(
+                params,
+                n_points=n_samples_per_primitive,
+            )
 
         model_points.append(surface_points)
 

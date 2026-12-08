@@ -86,7 +86,6 @@ def _sample_points_from_triangle_mesh(vertices, faces, n_points):
         + w2[:, None] * chosen[:, 2]
     )
 
-
 #------------------------------------------------------------------------------------------
 def sample_superquadric_point_cloud(
     a1, a2, a3, eps1, eps2,
@@ -304,7 +303,74 @@ def add_noise_and_outliers(
 
     return noisy_versions
 
+def sample_sphere_surface(params, n_points=1000):
+    """
+    Uniformly sample points on a sphere.
 
+    Parameters
+    ----------
+    params : array-like
+        [cx, cy, cz, r]
+    n_points : int
+        Number of surface points to generate.
+
+    Returns
+    -------
+    points : (n_points, 3) ndarray
+    """
+    params = np.asarray(params, dtype=float)
+
+    if params.shape != (4,):
+        raise ValueError(
+            f"Expected 4 sphere parameters, got {params.shape}"
+        )
+
+    centroid = params[:3]
+    radius = params[3]
+
+    if radius <= 0:
+        raise ValueError("Sphere radius must be positive")
+
+    # Generate random directions
+    vec = np.random.normal(size=(n_points, 3))
+
+    # Normalize directions to unit length
+    norms = np.linalg.norm(vec, axis=1, keepdims=True)
+    unit_vec = vec / np.maximum(norms, 1e-12)
+
+    # Scale by radius and translate to sphere centre
+    surface_points = centroid + radius * unit_vec
+
+    return surface_points
+
+
+#------------------------------------------------------------------------------------------
+#def sample_sphere_surface(params, n_points=1000):
+#    """
+#    Sample points on a sphere surface in world coordinates.
+#
+#    Unpacks the full 11-parameter vector, samples the canonical surface,
+#    then applies the stored rotation and translation.
+#
+#    Parameters
+#    ----------
+#    params : 
+#    n_points : number of surface points to sample
+#
+#    Returns
+#    -------
+#    (n_points, 3) array in world coordinates
+#    """
+#    centroid = params[:3]
+#    r = params[3]
+#
+#    vec = np.random.normal(size=(centroid, 3))
+#    unit_vec = vec / np.linalg.norm(vec, axis=1, keepdims=True)
+
+    # Scale by radius and shift to world center
+#    world_coord = centroid + r * unit_vec
+
+    #return world_coord
 #------------------------------------------------------------------------------------------
 def sample_superquadric_surface(params, n_points=1000):
     """

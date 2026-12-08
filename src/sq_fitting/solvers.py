@@ -12,7 +12,9 @@ from .optimization import (
     normalized_residual_err,
     predict_surface_normals,
     superquadric_residual,
+    sphere_residual,
     unary_costs_E1,
+    _pca_initial_guess_sphere
 )
 from .graph import estimateMSS, define_patches, initializeGraph
 from .visualization import plot_superquadric_fit, plot_graph_3d, plot_MSS
@@ -20,6 +22,7 @@ from .visualization import plot_superquadric_fit, plot_graph_3d, plot_MSS
 
 #--------------------------------------------------------------------------------------------------
 def computeConsensus(
+    primitive_type,
     params,
     data,
     eps,
@@ -39,18 +42,69 @@ def computeConsensus(
     Pass ``normals=None`` or ``normal_angle_thresh=180`` to disable gate 3.
     """
     P = np.asarray(data, dtype=float)
-    d_geo = geometric_residuals(params, P)
-    f1 = implicit_f_minus_one(params, P)
+    params = np.asarray(params, dtype=float)
 
-    mask = (np.abs(d_geo) < eps) & (np.abs(f1) < float(f1_tau))
+    if primitive_type == "sphere":
 
-    if normals is not None and normal_angle_thresh < 180.0:
-        N = np.asarray(normals, dtype=float)
-        pred_n = predict_surface_normals(params, P)
-        cos_thresh = float(np.cos(np.radians(normal_angle_thresh)))
-        # Use |cos| so normals pointing inward (flipped) still pass
-        cos_angle = np.abs(np.sum(pred_n * N, axis=1))
-        mask = mask & (cos_angle >= cos_thresh)
+        # Sphere parameters: [cx, cy, cz, r]
+        center = params[:3]
+        radius = params[3]
+
+        if radius <= 0:
+            return np.array([], dtype=int)
+
+        # Distance from each point to the sphere center
+        center_distances = np.linalg.norm(P - center, axis=1)
+
+        # Gate 1: geometric residual
+        d_geo = center_distances - radius
+
+        # Gate 2: normalized implicit error
+        # F(p) = ||p - c|| / r
+        # Sphere surface occurs when F(p) = 1
+        f1 = center_distances / radius - 1.0
+
+        mask = (
+            (np.abs(d_geo) < eps) &
+            (np.abs(f1) < float(f1_tau))
+        )
+
+        # Gate 3: optional normal alignment
+        if normals is not None and normal_angle_thresh < 180.0:
+
+            N = np.asarray(normals, dtype=float)
+
+            # Predicted sphere normals point outward from center
+            pred_n = (P - center) / np.maximum(
+                center_distances[:, None], 1e-12
+            )
+
+            # Normalize measured normals
+            N_norm = np.linalg.norm(N, axis=1, keepdims=True)
+            N = N / np.maximum(N_norm, 1e-12)
+
+            cos_thresh = float(
+                np.cos(np.radians(normal_angle_thresh))
+            )
+
+            # Absolute cosine allows inward or outward normals
+            cos_angle = np.abs(np.sum(pred_n * N, axis=1))
+
+            mask = mask & (cos_angle >= cos_thresh)
+
+    else:
+        d_geo = geometric_residuals(params, P)
+        f1 = implicit_f_minus_one(params, P)
+
+        mask = (np.abs(d_geo) < eps) & (np.abs(f1) < float(f1_tau))
+
+        if normals is not None and normal_angle_thresh < 180.0:
+            N = np.asarray(normals, dtype=float)
+            pred_n = predict_surface_normals(params, P)
+            cos_thresh = float(np.cos(np.radians(normal_angle_thresh)))
+            # Use |cos| so normals pointing inward (flipped) still pass
+            cos_angle = np.abs(np.sum(pred_n * N, axis=1))
+            mask = mask & (cos_angle >= cos_thresh)
 
     return np.where(mask)[0]
 
@@ -371,7 +425,7 @@ def _largest_connected_inliers(
 
 
 #--------------------------------------------------------------------------------------------------
-def _check_inlier_coverage(params: np.ndarray, inlier_pts: np.ndarray, min_coverage: float = 0.25) -> bool:
+def _check_inlier_coverage(primitive_type, params: np.ndarray, inlier_pts: np.ndarray, min_coverage: float = 0.10) -> bool:
     """
     Check that inlier points span a reasonable fraction of each fitted axis.
 
@@ -382,18 +436,72 @@ def _check_inlier_coverage(params: np.ndarray, inlier_pts: np.ndarray, min_cover
     the degenerate case where a large superquadric face passes through a small
     planar patch of points (the shape extrapolates far beyond the data).
     """
-    if inlier_pts.shape[0] < 4:
-        return False
-    a1, a2, a3 = params[0], params[1], params[2]
-    rx, ry, rz = params[5], params[6], params[7]
-    px, py, pz = params[8], params[9], params[10]
-    R = Rotation.from_rotvec([rx, ry, rz]).as_matrix()
-    t = np.array([px, py, pz], dtype=float)
-    canon = (inlier_pts - t) @ R
-    half_spread = (canon.max(axis=0) - canon.min(axis=0)) / 2.0
-    scales = np.array([a1, a2, a3])
-    coverage = half_spread / np.maximum(scales, 1e-9)
-    return bool(np.all(coverage >= min_coverage))
+    if primitive_type == "sphere":
+        if len(inlier_pts) < 4:
+            return False
+
+        center = params[:3]
+        radius = params[3]
+
+        if radius <= 0:
+            return False
+
+        # Directions from fitted sphere center to inliers
+        directions = inlier_pts - center
+        norms = np.linalg.norm(directions, axis=1)
+
+        valid = norms > 1e-12
+        directions = directions[valid] / norms[valid, None]
+
+        if len(directions) < 4:
+            return False
+
+        # Directional covariance
+        covariance = np.cov(directions.T)
+        eigenvalues = np.linalg.eigvalsh(covariance)
+
+        total = np.sum(eigenvalues)
+        if total <= 1e-12:
+            return False
+
+        normalized_eigenvalues = eigenvalues / total
+        coverage = normalized_eigenvalues[0]
+
+        # Radial fitting error
+        radial_distances = norms[valid]
+        radial_error = np.abs(radial_distances - radius)
+
+        mean_radial_error = np.mean(radial_error)
+
+        print("\n[Sphere Geometry Debug]")
+        print("Fitted center:", center)
+        print("Fitted radius:", radius)
+        print("Inlier centroid:", np.mean(inlier_pts, axis=0))
+        print("Distance min:", np.min(norms))
+        print("Distance max:", np.max(norms))
+        print("Distance std:", np.std(norms))
+        print("Inlier bounding box:", np.ptp(inlier_pts, axis=0))
+        print("\n[Sphere Validation]")
+        print("Inliers:", len(directions))
+        print("Radius:", radius)
+        print("Normalized eigenvalues:", normalized_eigenvalues)
+        print("Directional coverage:", coverage)
+        print("Mean radial error:", mean_radial_error)
+
+        return bool(coverage >= min_coverage)
+    else:
+        if inlier_pts.shape[0] < 4:
+            return False
+        a1, a2, a3 = params[0], params[1], params[2]
+        rx, ry, rz = params[5], params[6], params[7]
+        px, py, pz = params[8], params[9], params[10]
+        R = Rotation.from_rotvec([rx, ry, rz]).as_matrix()
+        t = np.array([px, py, pz], dtype=float)
+        canon = (inlier_pts - t) @ R
+        half_spread = (canon.max(axis=0) - canon.min(axis=0)) / 2.0
+        scales = np.array([a1, a2, a3])
+        coverage = half_spread / np.maximum(scales, 1e-9)
+        return bool(np.all(coverage >= min_coverage))
 
 
 #--------------------------------------------------------------------------------------------------
@@ -602,6 +710,7 @@ def _gair_refine_labels(
 
 #--------------------------------------------------------------------------------------------------
 def inner_ransac(
+    primitive_type,
     data,
     gair_inlier_indices,
     h0: np.ndarray,
@@ -643,7 +752,7 @@ def inner_ransac(
     idx = np.asarray(gair_inlier_indices, dtype=int)
 
     best_h = np.asarray(h0, dtype=float).ravel()
-    best_consensus = computeConsensus(best_h, P, eps, f1_tau=f1_tau)
+    best_consensus = computeConsensus(primitive_type,best_h, P, eps, f1_tau=f1_tau)
 
     if idx.size < min_inliers:
         return best_h, best_consensus
@@ -655,7 +764,7 @@ def inner_ransac(
     # Track the best model using inlier-only consensus to avoid rewarding
     # stretched models that pick up random outliers outside the GAIR inlier region.
     best_h_inner = best_h.copy()
-    best_inner_count = computeConsensus(best_h_inner, pts_inlier, eps, f1_tau=f1_tau).size
+    best_inner_count = computeConsensus(primitive_type,best_h_inner, pts_inlier, eps, f1_tau=f1_tau).size
 
     for _ in range(n_inner):
         sample_local = rng.choice(len(idx), size=actual_sample, replace=False)
@@ -663,6 +772,7 @@ def inner_ransac(
 
         try:
             h_j = fitGeometricModel(
+                primitive_type,
                 sample_pts,
                 lambda_weight=lambda_weight,
                 loss=loss,
@@ -677,7 +787,7 @@ def inner_ransac(
         if np.any(~np.isfinite(scales)) or np.any(scales <= 0):
             continue
 
-        consensus_j = computeConsensus(h_j, pts_inlier, eps, f1_tau=f1_tau)
+        consensus_j = computeConsensus(primitive_type, h_j, pts_inlier, eps, f1_tau=f1_tau)
         if consensus_j.size > best_inner_count:
             best_h_inner = h_j
             best_inner_count = consensus_j.size
@@ -686,25 +796,37 @@ def inner_ransac(
     best_h = best_h_inner
     # Evaluate within the GAIR region only — using the full cloud here allows
     # a large drifted shape to sweep up extra inliers and beat a tight local fit.
-    local_best = computeConsensus(best_h, pts_inlier, eps, f1_tau=f1_tau)
+    local_best = computeConsensus(primitive_type, best_h, pts_inlier, eps, f1_tau=f1_tau)
     best_consensus = idx[local_best]
 
     # Final refit on ALL GAIR inliers using the best candidate as initialization.
     lower, upper = _param_bounds(P[idx], residual_type=residual_type)
     try:
-        res = least_squares(
-            superquadric_residual,
+
+        if (primitive_type == "sphere"):
+            res = least_squares(
+            sphere_residual,
             np.clip(best_h, lower, upper),
             args=(P[idx], None, lambda_weight, 0.02, residual_type, lambda_size),
             bounds=(lower, upper),
             method="trf",
             loss=loss,
             f_scale=f_scale,
-        )
+            ) 
+        else: 
+            res = least_squares(
+                superquadric_residual,
+                np.clip(best_h, lower, upper),
+                args=(P[idx], None, lambda_weight, 0.02, residual_type, lambda_size),
+                bounds=(lower, upper),
+                method="trf",
+                loss=loss,
+                f_scale=f_scale,
+            )
         h_full = res.x
         scales_full = np.asarray(h_full[:3], dtype=float)
         if np.all(np.isfinite(scales_full)) and np.all(scales_full > 0):
-            local_full = computeConsensus(h_full, pts_inlier, eps, f1_tau=f1_tau)
+            local_full = computeConsensus(primitive_type, h_full, pts_inlier, eps, f1_tau=f1_tau)
             consensus_full = idx[local_full]
             if consensus_full.size >= best_consensus.size:
                 best_h = h_full
@@ -717,6 +839,7 @@ def inner_ransac(
 
 #--------------------------------------------------------------------------------------------------
 def refine_gair_e1_inner_loop(
+    primitve_type,
     data,
     h0: np.ndarray,
     I0: np.ndarray,
@@ -761,6 +884,7 @@ def refine_gair_e1_inner_loop(
             f1_tau=f1_tau,
         )
         h_hat, I_new = inner_ransac(
+            primitive_type, 
             P,
             I_tilde,
             h,
@@ -785,6 +909,7 @@ def refine_gair_e1_inner_loop(
 
 #--------------------------------------------------------------------------------------------------
 def _ransac_single_trial(
+    primitive_type: str,
     seed: int,
     patches: list,
     P: np.ndarray,
@@ -821,6 +946,7 @@ def _ransac_single_trial(
     # Slightly relaxed tolerance for candidate-stage fits — faster than the
     # scipy default (1.49e-8) but tight enough that GAIR can refine the result.
     params_j = fitGeometricModel(
+        primitive_type,
         mss_points,
         normals=mss_normals,
         lambda_weight=lambda_weight,
@@ -832,18 +958,34 @@ def _ransac_single_trial(
         lambda_size=lambda_size,
     )
 
-    scales = np.asarray(params_j[:3], dtype=float)
-    if np.any(~np.isfinite(params_j)) or np.any(scales <= 0):
+    scales = np.asarray(params_j, dtype=float)
+    if np.any(~np.isfinite(params_j)):# or np.any(scales <= 0):
         return None
-    if scales.max() / max(scales.min(), 1e-12) > max_aspect_ratio:
-        return None
-    eps_lb, eps_ub = eps_bounds_for_residual(residual_type)
-    eps1_j, eps2_j = float(params_j[3]), float(params_j[4])
-    if (eps1_j < eps_lb + eps_tol or eps2_j < eps_lb + eps_tol or
-            eps1_j > eps_ub - eps_tol or eps2_j > eps_ub - eps_tol):
-        return None
+    if primitive_type == "sphere":
 
-    inliers_j = computeConsensus(params_j, P, eps, f1_tau=f1_tau)
+        # Sphere parameters: [cx, cy, cz, r]
+        radius = params_j[3]
+
+        # Radius must be positive
+        if radius <= 0:
+            return None
+
+    else:
+        scales = params_j[:3]
+
+        # All three scales must be positive
+        if np.any(scales <= 0):
+            return None
+
+        if scales.max() / max(scales.min(), 1e-12) > max_aspect_ratio:
+            return None
+        eps_lb, eps_ub = eps_bounds_for_residual(residual_type)
+        eps1_j, eps2_j = float(params_j[3]), float(params_j[4])
+        if (eps1_j < eps_lb + eps_tol or eps2_j < eps_lb + eps_tol or
+            eps1_j > eps_ub - eps_tol or eps2_j > eps_ub - eps_tol):
+            return None
+
+    inliers_j = computeConsensus(primitive_type, params_j, P, eps, f1_tau=f1_tau)
     if inliers_j.size == 0:
         return None
 
@@ -851,6 +993,7 @@ def _ransac_single_trial(
 
 #--------------------------------------------------------------------------------------------------
 def singlemodel_RANSAC(
+    primitive_type,
     data,
     normals,
     eps,
@@ -1011,6 +1154,7 @@ def singlemodel_RANSAC(
         from joblib import Parallel, delayed
         candidates_raw = Parallel(n_jobs=n_jobs, prefer="processes", verbose=0)(
             delayed(_ransac_single_trial)(
+                primitive_type,
                 s, patches, P, N, eps, f1_tau,
                 lambda_weight, loss, f_scale, max_aspect_ratio, eps_tol,
                 residual_type, mss_size, local_k_patches, lambda_size,
@@ -1023,6 +1167,7 @@ def singlemodel_RANSAC(
                   "Install with: pip install joblib")
         candidates_raw = [
             _ransac_single_trial(
+                primitive_type,
                 s, patches, P, N, eps, f1_tau,
                 lambda_weight, loss, f_scale, max_aspect_ratio, eps_tol,
                 residual_type, mss_size, local_k_patches, lambda_size,
@@ -1043,10 +1188,14 @@ def singlemodel_RANSAC(
         if verbose:
             print("[RANSAC] No valid candidates produced in any trial — "
                   "trying PCA-seeded whole-CC fallback fit.")
-        from .optimization import _pca_initial_guess
+        from .optimization import _pca_initial_guess, _pca_initial_guess_sphere
         try:
-            init_pca = _pca_initial_guess(P)
+            if (primitive_type == "sphere"):
+                init_pca = _pca_initial_guess_sphere(P)
+            else:
+                init_pca = _pca_initial_guess(P)
             params_pca = fitGeometricModel(
+                primitive_type,
                 P, normals=N,
                 initial_guess=init_pca,
                 lambda_weight=lambda_weight,
@@ -1065,7 +1214,7 @@ def singlemodel_RANSAC(
                 and eps2_p >= eps_lb + eps_tol and eps2_p <= eps_ub - eps_tol
             )
             if ok:
-                inliers_p = computeConsensus(params_pca, P, eps, f1_tau=f1_tau)
+                inliers_p = computeConsensus(primitive_type,params_pca, P, eps, f1_tau=f1_tau)
                 if inliers_p.size >= 1:
                     candidates = [(params_pca, inliers_p)]
                     if verbose:
@@ -1089,14 +1238,100 @@ def singlemodel_RANSAC(
     candidates.sort(key=lambda c: c[1].size, reverse=True)
     shortlist = candidates[:_TOP_K]
 
+
+
+    # MSAC
+    #msac_candidates = []
+    #for params_c, inliers_c in shortlist:
+    #    # Calculate residuals for ALL points in P
+
+     #   a, b, c = params_c[:3]
+     #   x, y = P[:, 0], P[:, 1]
+     #   raw_dist = np.abs(a * x + b * y + c) / np.sqrt(a**2 + b**2)
+     #   sq_dist = raw_dist ** 2
+     #   msac_cost = np.minimum(sq_dist, eps ** 2)
+     #   residuals = raw_dist, np.sum(msac_cost)
+
+
+
+       # msac_candidates.append(
+       #     (params_c, inliers_c, msac_cost)
+       # )
+
+    # Lower MSAC cost is better
+    #msac_candidates.sort(key=lambda l: float(l[2]))
+    #msac_candidates.sort(key=lambda l: float(np.sum(l[2])))
+    #shortlist = [
+    #    (params_c, inliers_c)
+    #    for params_c, inliers_c, cost in msac_candidates[:_TOP_K]
+    #]
+
+
+    #       LORANSAC
+
+    #lo_candidates = []
+
+    #for params_c, inliers_c in shortlist:
+
+    #    # Start with the original candidate
+      #  lo_params = params_c
+     #   lo_inliers = inliers_c
+#
+#        # Only locally optimize candidates with enough inliers
+       # if inliers_c.size >= refinement_min_inliers:
+#
+         #   for _ in range(2):
+
+                # Refit the model using its current inliers
+          #      refined_params = fitGeometricModel(
+          #          P[lo_inliers],
+          #          normals=N[lo_inliers] if N is not None else None,
+          #          initial_guess=lo_params,
+          #          lambda_weight=lambda_weight,
+          #          loss=loss,
+          #          f_scale=f_scale,
+          #          xtol=1e-5,
+          #          ftol=1e-5,
+          #          residual_type=residual_type,
+          #          lambda_size=lambda_size,
+          #          lambda_surface=lambda_surface,
+          #          n_surface_samples=n_surface_samples,
+          #      )
+
+                    # Recalculate consensus on the full input cloud
+           #     refined_inliers = computeConsensus(
+           #         refined_params,
+           #        P,
+           #         eps,
+           #         normals=N,
+           #         f1_tau=f1_tau,
+           #         normal_angle_thresh=normal_angle_thresh,
+           #     )
+
+           #     # Accept only if consensus improves
+            #    if refined_inliers.size > lo_inliers.size:
+           #         lo_params = refined_params
+            #        lo_inliers = refined_inliers
+            #    else:
+            #       break
+
+        #lo_candidates.append((lo_params, lo_inliers))
+
+    # Replace the original shortlist with locally optimized candidates
+   # shortlist = lo_candidates
+
+
+
+
     from .math import evaluate_fit_chamfer
+    from .optimization import _pca_initial_guess_sphere
     best_params, best_inliers = shortlist[0]  # fallback: most inliers
     best_cd = float('inf')
     for params_c, inliers_c in shortlist:
         if inliers_c.size < refinement_min_inliers:
             continue
         try:
-            cd = float(evaluate_fit_chamfer(params_c, P[inliers_c]))
+            cd = float(evaluate_fit_chamfer(primitive_type, params_c, P[inliers_c]))
         except Exception:
             continue
         if cd < best_cd:
@@ -1109,7 +1344,7 @@ def singlemodel_RANSAC(
 
     # Full consensus with normals on the best candidate (tight, with normal gate).
     best_inliers = computeConsensus(
-        best_params, P, eps,
+        primitive_type, best_params, P, eps,
         normals=N, f1_tau=f1_tau, normal_angle_thresh=normal_angle_thresh,
     )
 
@@ -1161,15 +1396,15 @@ def singlemodel_RANSAC(
 
         refitted = None
         best_refit_cd = float("inf")
-        ms_log = []  # diagnostic: per-init outcome (init, status, info)
-        for (e1_init, e2_init) in eps_init_options:
-            init = np.array([
-                _iso_scale, _iso_scale, _iso_scale,
-                e1_init, e2_init,
-                0.0, 0.0, 0.0,
-                _centroid[0], _centroid[1], _centroid[2],
-            ], dtype=float)
+        ms_log = []
+
+        if primitive_type == "sphere":
+
+            # Sphere has only one initialization strategy.
+            init = _pca_initial_guess_sphere(_cluster)
+
             cand = fitGeometricModel(
+                primitive_type,
                 _cluster,
                 normals=_cluster_normals,
                 initial_guess=init,
@@ -1183,64 +1418,129 @@ def singlemodel_RANSAC(
                 lambda_surface=lambda_surface,
                 n_surface_samples=n_surface_samples,
             )
-            scales_c = np.asarray(cand[:3], dtype=float)
-            eps1_c, eps2_c = float(cand[3]), float(cand[4])
-            aspect_c = scales_c.max() / max(scales_c.min(), 1e-12)
-            # Apply the same validity criteria as the final refit_ok gate.
-            reasons = []
-            if not np.all(np.isfinite(cand)):
-                reasons.append("nonfinite")
-            if np.any(scales_c <= 0):
-                reasons.append("scale<=0")
-            if aspect_c > max_aspect_ratio:
-                reasons.append(f"aspect={aspect_c:.2f}>{max_aspect_ratio}")
-            if eps1_c < eps_lb + eps_tol or eps1_c > eps_ub - eps_tol:
-                reasons.append(f"eps1={eps1_c:.3f}∉({eps_lb+eps_tol},{eps_ub-eps_tol})")
-            if eps2_c < eps_lb + eps_tol or eps2_c > eps_ub - eps_tol:
-                reasons.append(f"eps2={eps2_c:.3f}∉({eps_lb+eps_tol},{eps_ub-eps_tol})")
-            if reasons:
-                ms_log.append(f"({e1_init:.1f},{e2_init:.1f}) REJECT[{','.join(reasons)}] -> e=({eps1_c:.2f},{eps2_c:.2f}) aspect={aspect_c:.1f}")
-                continue
-            try:
-                cd_c = float(evaluate_fit_chamfer(cand, _cluster))
-            except Exception:
-                ms_log.append(f"({e1_init:.1f},{e2_init:.1f}) chamfer-error")
-                continue
-            ms_log.append(f"({e1_init:.1f},{e2_init:.1f}) OK e=({eps1_c:.2f},{eps2_c:.2f}) aspect={aspect_c:.2f} cd={cd_c:.4f}")
-            if cd_c < best_refit_cd:
-                best_refit_cd = cd_c
-                refitted = cand
-        if verbose:
-            print("  [multi-start refits]")
-            for line in ms_log:
-                print(f"    {line}")
 
-        if refitted is None:
-            # All starts failed — fall back to sphere init result so the
-            # rest of the pipeline can still run its validity gates on
-            # something deterministic.
-            refitted = fitGeometricModel(
-                _cluster, normals=_cluster_normals,
-                initial_guess=np.array([
-                    _iso_scale, _iso_scale, _iso_scale, 1.0, 1.0,
-                    0.0, 0.0, 0.0, _centroid[0], _centroid[1], _centroid[2],
-                ], dtype=float),
-                lambda_weight=lambda_weight, loss=loss, f_scale=f_scale,
-                xtol=1e-5, ftol=1e-5, residual_type=residual_type,
-                lambda_size=lambda_size, lambda_surface=lambda_surface,
-                n_surface_samples=n_surface_samples,
-            )
-        scales_rf = np.asarray(refitted[:3], dtype=float)
-        eps1_rf, eps2_rf = float(refitted[3]), float(refitted[4])
-        refit_ok = (
-            np.all(np.isfinite(refitted))
-            and np.all(scales_rf > 0)
-            and scales_rf.max() / max(scales_rf.min(), 1e-12) <= max_aspect_ratio
-            and eps1_rf >= eps_lb + eps_tol and eps1_rf <= eps_ub - eps_tol
-            and eps2_rf >= eps_lb + eps_tol and eps2_rf <= eps_ub - eps_tol
-        )
-        if refit_ok:
-            best_params = refitted
+            if len(cand) == 4 and np.all(np.isfinite(cand)) and cand[3] > 0:
+                try:
+                    cd = float(evaluate_fit_chamfer(
+                        primitive_type, cand, _cluster
+                    ))
+                    refitted = cand
+                    best_refit_cd = cd
+                except Exception as e:
+                    ms_log.append(f"Sphere chamfer error: {e}")
+
+        else:
+
+            # Existing SQ multi-start optimization
+            for (e1_init, e2_init) in eps_init_options:
+
+                init = np.array([
+                    _iso_scale, _iso_scale, _iso_scale,
+                    e1_init, e2_init,
+                    0.0, 0.0, 0.0,
+                    _centroid[0], _centroid[1], _centroid[2],
+                ], dtype=float)
+
+                cand = fitGeometricModel(
+                    primitive_type,
+                    _cluster,
+                    normals=_cluster_normals,
+                    initial_guess=init,
+                    lambda_weight=lambda_weight,
+                    loss=loss,
+                    f_scale=f_scale,
+                    xtol=1e-5,
+                    ftol=1e-5,
+                    residual_type=residual_type,
+                    lambda_size=lambda_size,
+                    lambda_surface=lambda_surface,
+                    n_surface_samples=n_surface_samples,
+                )
+
+                scales_c = np.asarray(cand[:3], dtype=float)
+
+                if not np.all(np.isfinite(cand)):
+                    continue
+
+                if np.any(scales_c <= 0):
+                    continue
+
+                eps1_c, eps2_c = float(cand[3]), float(cand[4])
+
+                aspect_c = scales_c.max() / max(scales_c.min(), 1e-12)
+
+                if aspect_c > max_aspect_ratio:
+                    continue
+
+                if not (
+                    eps_lb + eps_tol <= eps1_c <= eps_ub - eps_tol
+                    and eps_lb + eps_tol <= eps2_c <= eps_ub - eps_tol
+                ):
+                    continue
+
+                try:
+                    cd_c = float(evaluate_fit_chamfer(primitive_type,cand, _cluster))
+                except Exception:
+                    ms_log.append(
+                        f"({e1_init:.1f},{e2_init:.1f}) chamfer-error"
+                    )
+                    continue
+
+                ms_log.append(
+                    f"({e1_init:.1f},{e2_init:.1f}) cd={cd_c:.4f}"
+                )
+
+                if cd_c < best_refit_cd:
+                    best_refit_cd = cd_c
+                    refitted = cand
+                if verbose:
+                    print("  [multi-start refits]")
+                    for line in ms_log:
+                        print(f"    {line}")
+
+                if refitted is None:
+                    # All starts failed — fall back to sphere init result so the
+                    # rest of the pipeline can still run its validity gates on
+                    # something deterministic.
+
+                    if primitive_type == "sphere":
+                        fallback_init = _pca_initial_guess_sphere(_cluster)
+                    else:
+                        fallback_init = np.array([
+                            _iso_scale, _iso_scale, _iso_scale,
+                            1.0, 1.0,
+                            0.0, 0.0, 0.0,
+                            _centroid[0], _centroid[1], _centroid[2],
+                        ], dtype=float)
+                    refitted = fitGeometricModel(primitive_type,
+                        _cluster, normals=_cluster_normals,
+                        initial_guess=fallback_init,
+                        lambda_weight=lambda_weight, loss=loss, f_scale=f_scale,
+                        xtol=1e-5, ftol=1e-5, residual_type=residual_type,
+                        lambda_size=lambda_size, lambda_surface=lambda_surface,
+                        n_surface_samples=n_surface_samples,
+                    )
+                if primitive_type == "sphere":
+
+                    refit_ok = (
+                        len(refitted) == 4
+                        and np.all(np.isfinite(refitted))
+                        and refitted[3] > 0
+                    )
+
+                else:
+                    scales_rf = np.asarray(refitted[:3], dtype=float)
+                    
+                    eps1_rf, eps2_rf = float(refitted[3]), float(refitted[4])
+                    refit_ok = (
+                        np.all(np.isfinite(refitted))
+                        and np.all(scales_rf > 0)
+                        and scales_rf.max() / max(scales_rf.min(), 1e-12) <= max_aspect_ratio
+                        and eps1_rf >= eps_lb + eps_tol and eps1_rf <= eps_ub - eps_tol
+                        and eps2_rf >= eps_lb + eps_tol and eps2_rf <= eps_ub - eps_tol
+                    )
+                if refit_ok:
+                    best_params = refitted
             if verbose:
                 print(f"  Refitted on connected cluster: "
                       f"e1={eps1_rf:.2f} e2={eps2_rf:.2f} "
@@ -1256,59 +1556,61 @@ def singlemodel_RANSAC(
             # started from `best_params`) to force the SQ to span the
             # full primitive — breaking out of any local-cluster basin
             # the consensus expansion couldn't escape.
-            full_refit = fitGeometricModel(
-                P,
-                normals=N,
-                initial_guess=best_params,
-                lambda_weight=lambda_weight,
-                loss=loss, f_scale=f_scale,
-                xtol=1e-5, ftol=1e-5,
-                residual_type=residual_type,
-                lambda_size=lambda_size,
-                lambda_surface=lambda_surface,
-                n_surface_samples=n_surface_samples,
-            )
-            scales_fr = np.asarray(full_refit[:3], dtype=float)
-            eps1_fr, eps2_fr = float(full_refit[3]), float(full_refit[4])
-            full_ok = (
-                np.all(np.isfinite(full_refit))
-                and np.all(scales_fr > 0)
-                and scales_fr.max() / max(scales_fr.min(), 1e-12) <= max_aspect_ratio
-                and eps1_fr >= eps_lb + eps_tol and eps1_fr <= eps_ub - eps_tol
-                and eps2_fr >= eps_lb + eps_tol and eps2_fr <= eps_ub - eps_tol
-            )
-            if full_ok:
-                cd_full = float(evaluate_fit_chamfer(full_refit, P))
-                # Coverage check: a genuine single-primitive CC fit will
-                # match ≥ ~50-80% of the CC's points within ε. A multi-
-                # primitive CC produces a "containment" fit (one big SQ
-                # wrapping around several primitives) whose surface only
-                # passes near a small fraction of the points — chamfer is
-                # misleadingly low because the cloud densely populates
-                # the volume, but the fit represents no actual primitive.
-                # Reject when coverage is below ~50%.
-                full_cc_inliers = computeConsensus(
-                    full_refit, P, eps,
-                    normals=N, f1_tau=f1_tau,
-                    normal_angle_thresh=normal_angle_thresh,
+            if primitive_type != "sphere":
+                full_refit = fitGeometricModel(
+                    primitive_type,
+                    P,
+                    normals=N,
+                    initial_guess=best_params,
+                    lambda_weight=lambda_weight,
+                    loss=loss, f_scale=f_scale,
+                    xtol=1e-5, ftol=1e-5,
+                    residual_type=residual_type,
+                    lambda_size=lambda_size,
+                    lambda_surface=lambda_surface,
+                    n_surface_samples=n_surface_samples,
                 )
-                coverage = full_cc_inliers.size / max(len(P), 1)
-                if verbose:
-                    print(f"  Full-CC refit: e1={eps1_fr:.2f} e2={eps2_fr:.2f} "
-                          f"scales=({scales_fr[0]:.3f},{scales_fr[1]:.3f},{scales_fr[2]:.3f}) "
-                          f"chamfer={cd_full:.4f} coverage={coverage:.1%} "
-                          f"({full_cc_inliers.size}/{len(P)})")
-                if cd_full <= chamfer_max and coverage >= 0.7:
-                    best_params = full_refit
-                    if full_cc_inliers.size > best_inliers.size:
-                        best_inliers = full_cc_inliers
-                elif verbose:
-                    if coverage < 0.7:
-                        print(f"    [rejected: coverage {coverage:.1%} < 70% — "
-                              f"likely a multi-primitive CC, keeping cluster refit]")
-                    else:
-                        print(f"    [rejected: chamfer {cd_full:.4f} > "
-                              f"chamfer_max={chamfer_max:.4f}]")
+                scales_fr = np.asarray(full_refit[:3], dtype=float)
+                eps1_fr, eps2_fr = float(full_refit[3]), float(full_refit[4])
+                full_ok = (
+                    np.all(np.isfinite(full_refit))
+                    and np.all(scales_fr > 0)
+                    and scales_fr.max() / max(scales_fr.min(), 1e-12) <= max_aspect_ratio
+                    and eps1_fr >= eps_lb + eps_tol and eps1_fr <= eps_ub - eps_tol
+                    and eps2_fr >= eps_lb + eps_tol and eps2_fr <= eps_ub - eps_tol
+                )
+                if full_ok:
+                    cd_full = float(evaluate_fit_chamfer(primitive_type, full_refit, P))
+                    # Coverage check: a genuine single-primitive CC fit will
+                    # match ≥ ~50-80% of the CC's points within ε. A multi-
+                    # primitive CC produces a "containment" fit (one big SQ
+                    # wrapping around several primitives) whose surface only
+                    # passes near a small fraction of the points — chamfer is
+                    # misleadingly low because the cloud densely populates
+                    # the volume, but the fit represents no actual primitive.
+                    # Reject when coverage is below ~50%.
+                    full_cc_inliers = computeConsensus(
+                        primitive_type, full_refit, P, eps,
+                        normals=N, f1_tau=f1_tau,
+                        normal_angle_thresh=normal_angle_thresh,
+                    )
+                    coverage = full_cc_inliers.size / max(len(P), 1)
+                    if verbose:
+                        print(f"  Full-CC refit: e1={eps1_fr:.2f} e2={eps2_fr:.2f} "
+                            f"scales=({scales_fr[0]:.3f},{scales_fr[1]:.3f},{scales_fr[2]:.3f}) "
+                            f"chamfer={cd_full:.4f} coverage={coverage:.1%} "
+                            f"({full_cc_inliers.size}/{len(P)})")
+                    if cd_full <= chamfer_max and coverage >= 0.7:
+                        best_params = full_refit
+                        if full_cc_inliers.size > best_inliers.size:
+                            best_inliers = full_cc_inliers
+                    elif verbose:
+                        if coverage < 0.7:
+                            print(f"    [rejected: coverage {coverage:.1%} < 70% — "
+                                f"likely a multi-primitive CC, keeping cluster refit]")
+                        else:
+                            print(f"    [rejected: chamfer {cd_full:.4f} > "
+                                f"chamfer_max={chamfer_max:.4f}]")
 
             # Consensus expansion: the refitted SQ may cover more of the
             # cloud than the initial cluster. Re-run consensus on the full
@@ -1324,7 +1626,7 @@ def singlemodel_RANSAC(
             # with a different primitive's geometry.
             for _expand_iter in range(3):
                 exp_inliers = computeConsensus(
-                    best_params, P, eps,
+                    primitive_type, best_params, P, eps,
                     normals=N, f1_tau=f1_tau,
                     normal_angle_thresh=normal_angle_thresh,
                 )
@@ -1340,6 +1642,7 @@ def singlemodel_RANSAC(
                 exp_cluster = P[exp_inliers]
                 exp_normals = N[exp_inliers] if N is not None else None
                 exp_refit = fitGeometricModel(
+                    primitive_type,
                     exp_cluster, normals=exp_normals,
                     initial_guess=best_params,
                     lambda_weight=lambda_weight,
@@ -1352,23 +1655,31 @@ def singlemodel_RANSAC(
                 )
                 # Validate; if invalid, stop expanding and keep the
                 # pre-expansion fit.
-                exp_scales = np.asarray(exp_refit[:3], dtype=float)
-                exp_e1, exp_e2 = float(exp_refit[3]), float(exp_refit[4])
-                exp_ok = (
-                    np.all(np.isfinite(exp_refit))
-                    and np.all(exp_scales > 0)
-                    and exp_scales.max() / max(exp_scales.min(), 1e-12) <= max_aspect_ratio
-                    and exp_e1 >= eps_lb + eps_tol and exp_e1 <= eps_ub - eps_tol
-                    and exp_e2 >= eps_lb + eps_tol and exp_e2 <= eps_ub - eps_tol
-                )
+                if primitive_type == "sphere":          
+                    exp_ok = (
+                        len(exp_refit) == 4
+                        and np.all(np.isfinite(exp_refit))
+                        and exp_refit[3] > 0
+                    )
+                    
+                else:
+                    exp_scales = np.asarray(exp_refit[:3], dtype=float)
+                    exp_e1, exp_e2 = float(exp_refit[3]), float(exp_refit[4])
+                    exp_ok = (
+                        np.all(np.isfinite(exp_refit))
+                        and np.all(exp_scales > 0)
+                        and exp_scales.max() / max(exp_scales.min(), 1e-12) <= max_aspect_ratio
+                        and exp_e1 >= eps_lb + eps_tol and exp_e1 <= eps_ub - eps_tol
+                        and exp_e2 >= eps_lb + eps_tol and exp_e2 <= eps_ub - eps_tol
+                    )
                 if not exp_ok:
                     break
                 exp_cd = float(
-                    evaluate_fit_chamfer(exp_refit, P[exp_inliers])
+                    evaluate_fit_chamfer(primitive_type, exp_refit, P[exp_inliers])
                 )
 
                 current_cd = float(
-                    evaluate_fit_chamfer(best_params, P[best_inliers])
+                    evaluate_fit_chamfer(primitive_type, best_params, P[best_inliers])
                 )
 
                 if exp_cd >= current_cd:
@@ -1389,7 +1700,7 @@ def singlemodel_RANSAC(
 
     # Coverage check: inliers must span ≥15% of each fitted axis in canonical
     # frame. Rejects fits whose surface merely clips a small patch of points.
-    if not _check_inlier_coverage(best_params, P[best_inliers], min_coverage=0.15):
+    if not _check_inlier_coverage(primitive_type, best_params, P[best_inliers], min_coverage=0.10):
         if verbose:
             print("  Candidate rejected: inliers do not span the fitted shape "
                   "(coverage < 15% on at least one axis).")
@@ -1405,14 +1716,14 @@ def singlemodel_RANSAC(
     cd_pre = None
     if best_params is not None and best_inliers.size > 0:
         from .math import evaluate_fit_chamfer
-        cd_pre = float(evaluate_fit_chamfer(best_params, P[best_inliers]))
+        cd_pre = float(evaluate_fit_chamfer(primitive_type, best_params, P[best_inliers]))
     gair_skip_thresh = (0.3 * chamfer_max) if np.isfinite(chamfer_max) else 0.05
 
     # GAIR refinement — runs once on the best candidate (tight tolerance refit inside).
-    if (use_e1_refinement
-            and best_inliers.size >= refinement_min_inliers
+    if (primitive_type != "sphere" and use_e1_refinement
+             and best_inliers.size >= refinement_min_inliers
             and (cd_pre is None or cd_pre > gair_skip_thresh)):
-        h_ref, I_ref = refine_gair_e1_inner_loop(
+        h_ref, I_ref = refine_gair_e1_inner_loop(primitive_type,
             P,
             best_params,
             best_inliers,
@@ -1448,7 +1759,7 @@ def singlemodel_RANSAC(
         # Also require that the GAIR result covers the fitted shape —
         # inner_ransac evaluates on all remaining points, so a large drifted
         # shape can beat a tight local fit by sweeping up extra inliers.
-        gair_coverage_ok = _check_inlier_coverage(h_ref, P[I_ref], min_coverage=0.15)
+        gair_coverage_ok = _check_inlier_coverage(primitive_type, h_ref, P[I_ref], min_coverage=0.10)
 
         if ref_ok and gair_coverage_ok and I_ref.size > best_inliers.size:
             best_params = h_ref
@@ -1467,7 +1778,7 @@ def singlemodel_RANSAC(
               f"{gair_skip_thresh:.4f}, already tight).")
 
     # Final ε guard.
-    if best_params is not None:
+    if primitive_type != "sphere" and best_params is not None:
         e1_f, e2_f = float(best_params[3]), float(best_params[4])
         if (e1_f < eps_lb + eps_tol or e1_f > eps_ub - eps_tol or
                 e2_f < eps_lb + eps_tol or e2_f > eps_ub - eps_tol):
@@ -1484,7 +1795,7 @@ def singlemodel_RANSAC(
             cd = cd_pre
         else:
             from .math import evaluate_fit_chamfer
-            cd = float(evaluate_fit_chamfer(best_params, P[best_inliers]))
+            cd = float(evaluate_fit_chamfer(primitive_type, best_params, P[best_inliers]))
         if verbose:
             print(f"Chamfer distance (inliers vs fitted surface): {cd:.6f}")
         if cd > chamfer_max:
@@ -1921,6 +2232,7 @@ def primitive_fission(
 
 #--------------------------------------------------------------------------------------------------
 def sequential_RANSAC(
+    primitive_type,
     data,
     normals,
     eps,
@@ -1961,7 +2273,7 @@ def sequential_RANSAC(
         'n_inliers'       : number of inliers
     """
     import matplotlib.pyplot as plt
-    from .visualization import plot_superquadric_fit
+    from .visualization import plot_superquadric_fit, plot_sphere_fit
 
     P = np.asarray(data, dtype=float)
     N_orig = P.shape[0]
@@ -1984,6 +2296,14 @@ def sequential_RANSAC(
     density_filter_min_ratio = float(
         ransac_kwargs.pop("density_filter_min_ratio", 0.25)
     )
+    # --- crease cut (graph.py: compute_crease_mask / initializeGraph) ---------------
+    # Sequential-only options; popped so they are not forwarded to singlemodel_RANSAC.
+    #   crease_cut_angle_deg : None = off; ~15 = remove concave-crease points from the graph
+    #   crease_min_edges     : concave edges a point needs to count as a crease point
+    #   graph_r_factor       : graph radius as a fraction of the bbox diagonal
+    crease_angle     = ransac_kwargs.pop("crease_cut_angle_deg", None)
+    crease_min_edges = int(ransac_kwargs.pop("crease_min_edges", 2))
+    graph_r_factor   = float(ransac_kwargs.pop("graph_r_factor", 0.05))
     use_e1_ref_flag = ransac_kwargs.get("use_e1_refinement", True)
     refinement_mode = ransac_kwargs.get("refinement_mode", "e1_e2")
     if verbose:
@@ -1991,11 +2311,21 @@ def sequential_RANSAC(
         print(f"[Sequential] Precomputing graph on full cloud (N={N_orig}, coherency={mode}) ...")
     gnct = ransac_kwargs.get("graph_normal_coherency_thresh", 0.0)
 
+    graph_extra = {}
+    if crease_angle is not None:
+        graph_extra = dict(crease_cut_angle_deg=crease_angle,
+                           crease_min_edges=crease_min_edges)
     G_full, _r_full = initializeGraph(
-        P, m=30, r_factor=0.05,
+        P, m=30, r_factor=graph_r_factor,
         normals=N, normal_coherency_thresh=gnct,
         coherency_consistency_thresh=gcct,
+        **graph_extra,
     )
+    if verbose:
+        _n_iso = sum(1 for g in G_full if len(g) == 0)
+        _crease_txt = "off" if crease_angle is None else f"{crease_angle} deg, min_edges={crease_min_edges}"
+        print(f"[Sequential] graph r={_r_full:.4f} (r_factor={graph_r_factor}) | "
+              f"crease cut: {_crease_txt} | isolated points: {_n_iso}/{N_orig}")
     edges_full = (
         _unique_graph_edges(G_full)
         if use_e1_ref_flag and refinement_mode == "e1_e2" and N is not None
@@ -2070,6 +2400,7 @@ def sequential_RANSAC(
         edges_sub = _subset_edges(edges_full, target_cc, N_orig)
 
         params, inliers_local = singlemodel_RANSAC(
+            primitive_type,
             P_rem,
             N_rem,
             eps,
@@ -2109,11 +2440,29 @@ def sequential_RANSAC(
         if verbose:
             p = params
             print(f"[Sequential] Primitive {k+1} accepted: {inliers_global.size} inliers "
-                  f"({100*inliers_global.size/N_orig:.1f}% of original cloud) | "
-                  f"e1={p[3]:.2f} e2={p[4]:.2f} | "
-                  f"scales=({p[0]:.3f},{p[1]:.3f},{p[2]:.3f})")
+                  f"({100*inliers_global.size/N_orig:.1f}% of original cloud) | ")
+                 # f"e1={p[3]:.2f} e2={p[4]:.2f} | ")
+                 # f"scales=({p[0]:.3f},{p[1]:.3f},{p[2]:.3f})")
 
         if plot_intermediate:
+            fig = plt.figure(figsize=(7, 6))
+            ax = fig.add_subplot(111, projection="3d")
+            if primitive_type == "sphere":
+                title = (
+                    f"Primitive {k+1} ({inliers_global.size} pts | "
+                    f"r={params[3]:.3f})"
+                )
+
+                # Use your sphere plotting function here
+                plot_sphere_fit(
+                    data=P,
+                    params=params,
+                    inliers=inliers_global,
+                    title=title,
+                    ax=ax,
+                    show=False,
+                )
+        else:
             fig = plt.figure(figsize=(7, 6))
             ax = fig.add_subplot(111, projection="3d")
             plot_superquadric_fit(
@@ -2139,16 +2488,21 @@ def sequential_RANSAC(
         # giving spuriously small distances for points far from the
         # surface. This caused entire clouds to be wiped out by a single
         # sharp-cube fit before this fix.
-        from .sampling import sample_superquadric_surface
+        from .sampling import sample_superquadric_surface, sample_sphere_surface
         from scipy.spatial import cKDTree as _cKDTree
         removal_eps_factor = 1.0
         try:
-            surface_pts = sample_superquadric_surface(params, n_points=200)
+            if primitive_type == "sphere": 
+                surface_pts = sample_sphere_surface(params, n_points=500)
+            else:                 
+                surface_pts = sample_superquadric_surface(params, n_points=500)
+
+
             surface_tree = _cKDTree(surface_pts)
             d_to_surf, _ = surface_tree.query(P[remaining_idx], k=1)
         except Exception:
             d_to_surf = np.full(len(remaining_idx), np.inf)
-        f_rem = implicit_f_minus_one(params, P[remaining_idx])
+        f_rem = implicit_f_minus_one(primitive_type,params, P[remaining_idx])
         shell_global = remaining_idx[
             (d_to_surf < removal_eps_factor * eps)]
         #to_remove = np.union1d(inliers_global, shell_global)
@@ -2179,4 +2533,3 @@ def sequential_RANSAC(
               "(density_filter_min_ratio<=0).")
 
     return models
-

@@ -43,6 +43,14 @@ def eps_bounds_for_residual(residual_type: str):
     return 0.3, 1.3
 
 
+def sphere_residual(params, points, normals=None, lambda_weight=0.0):
+    center = params[:3]
+    radius = params[3]
+
+    distances = np.linalg.norm(points - center, axis=1)
+
+    return distances - radius
+
 def superquadric_residual(params, points, normals=None, lambda_weight=0.2, lambda_eps=0.0,
                           residual_type: str = "algebraic", lambda_size: float = 0.0,
                           data_tree=None, n_surface_samples: int = 0,

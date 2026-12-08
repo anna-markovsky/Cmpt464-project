@@ -2,7 +2,7 @@ import numpy as np
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 from scipy.spatial import cKDTree
-
+import math
 from .math import superquadric_gradient, F
 
 
@@ -42,7 +42,21 @@ def eps_bounds_for_residual(residual_type: str):
         return 0.1, 2.0
     return 0.3, 1.3
 
+def sphere_residual(params, points, normals=None, lambda_weight=0.0):
+    """
+    Sphere parameters:
+        [cx, cy, cz, r]
+    """
+    center = params[:3]
+    radius = params[3]
 
+    # Distance from each point to the sphere center
+    distances = np.linalg.norm(points - center, axis=1)
+
+    # Radial residual: distance should equal radius
+    residuals = distances - radius
+
+    return residuals
 def superquadric_residual(params, points, normals=None, lambda_weight=0.2, lambda_eps=0.0,
                           residual_type: str = "algebraic", lambda_size: float = 0.0,
                           data_tree=None, n_surface_samples: int = 0,
@@ -182,7 +196,31 @@ def _build_guess_from_R(points, R_init):
         dtype=float,
     )
 
+def _pca_initial_guess_sphere(points):
+    """
+    Pose-aware initial guess from PCA on the input points.
 
+    The optimization uses ``p_canon = (p_world - t) @ R``. PCA eigenvectors
+    give world directions of the principal axes, so they can directly define
+    the initial ``R`` used to map the sample into a canonical frame.
+    """
+    P = np.asarray(points, dtype=float)
+    #sum_P = sum(P)
+    centroid = np.mean(P, axis=0)
+
+    # Compute covariance matrix
+    N = P.shape[0]
+    centered = P - centroid
+    Sigma = (centered.T @ centered) / N
+    lambda1, lambda2, lambda3 = np.linalg.eigvalsh(Sigma)
+    r =  np.sqrt((lambda1 + lambda2 + lambda3))
+
+    return np.array([
+        centroid[0],
+        centroid[1],
+        centroid[2],
+        r
+    ])
 #--------------------------------------------------------------------------
 def _pca_initial_guess(points):
     """
@@ -221,49 +259,125 @@ def _pca_initial_guess(points):
 
 
 #--------------------------------------------------------------------------
-def fitGeometricModel(points, normals=None, initial_guess=None, lambda_weight=0.2, loss="soft_l1", f_scale=1.0, xtol=1e-8, ftol=1e-8, *, residual_type: str = "algebraic", lambda_size: float = 0.0, lambda_surface: float = 0.0, n_surface_samples: int = 0, surface_data_cloud=None):
-    """
-    Fits a superquadric to a subset of 3D points by minimizing geometric & normal residuals.
-    Parameter order:
-        [a1, a2, a3, e1, e2, rx, ry, rz, tx, ty, tz]
 
-    Change done by Jasmin: compute axis scale bound based on data, instead of fixing them
-    """
+def fitGeometricModel(
+    primitive_type,
+    points,
+    normals=None,
+    initial_guess=None,
+    lambda_weight=0.2,
+    loss="soft_l1",
+    f_scale=0.01,
+    xtol=1e-8,
+    ftol=1e-8,
+    *,
+    residual_type="algebraic",
+    lambda_size=0.0,
+    lambda_surface=0.0,
+    n_surface_samples=0,
+    surface_data_cloud=None,
+):
     points = np.asarray(points, dtype=float)
+
+    # Bounding box information used by both primitive types
     mins = np.min(points, axis=0)
     maxs = np.max(points, axis=0)
     bbox = maxs - mins
 
-    if initial_guess is None:
-        initial_guess = _pca_initial_guess(points)
-
     bbox_max = max(np.max(bbox), 1e-3)
+
+    # Generate an initial guess if one was not supplied
+    if initial_guess is None:
+        if primitive_type == "sphere":
+            initial_guess = _pca_initial_guess_sphere(points)
+        else:
+            initial_guess = _pca_initial_guess(points)
+
+    initial_guess = np.asarray(initial_guess, dtype=float)
+
+    # ==================================================
+    # SPHERE FITTING
+    # ==================================================
+    if primitive_type == "sphere":
+
+        # Sphere parameters: [cx, cy, cz, r]
+        if initial_guess.shape != (4,):
+            raise ValueError(
+                f"Expected 4 sphere parameters, got {initial_guess.shape}"
+            )
+
+        lower_bounds = np.array([
+            -np.inf, -np.inf, -np.inf, 1e-6
+        ])
+
+        upper_bounds = np.array([
+            np.inf, np.inf, np.inf, 2.0 * bbox_max
+        ])
+
+        initial_guess = np.clip(
+            initial_guess,
+            lower_bounds,
+            upper_bounds
+        )
+
+        try:
+            result = least_squares(
+                sphere_residual,
+                initial_guess,
+                args=(points, normals, lambda_weight),
+                bounds=(lower_bounds, upper_bounds),
+                method="trf",
+                loss=loss,
+                f_scale=f_scale,
+                xtol=xtol,
+                ftol=ftol,
+            )
+
+            return result.x
+
+        except Exception as e:
+            print(f"Sphere fitting failed: {e}")
+            return initial_guess
+
+    # ==================================================
+    # SUPERQUADRIC FITTING 
+    # ==================================================
+
     scale_lb = max(0.05 * bbox_max, 1e-3)
     scale_ub = max(2.0 * bbox_max, scale_lb + 1e-3)
 
     eps_lb, eps_ub = eps_bounds_for_residual(residual_type)
-    lower_bounds = [
+
+    lower_bounds = np.array([
         scale_lb, scale_lb, scale_lb,
         eps_lb, eps_lb,
         -2*np.pi, -2*np.pi, -2*np.pi,
         -np.inf, -np.inf, -np.inf
-    ]
-    upper_bounds = [
+    ], dtype=float)
+
+    upper_bounds = np.array([
         scale_ub, scale_ub, scale_ub,
         eps_ub, eps_ub,
         2*np.pi, 2*np.pi, 2*np.pi,
         np.inf, np.inf, np.inf
-    ]
+    ], dtype=float)
 
-    lower_bounds = np.asarray(lower_bounds, dtype=float)
-    upper_bounds = np.asarray(upper_bounds, dtype=float)
-    initial_guess = np.clip(initial_guess, lower_bounds, upper_bounds)
+    if initial_guess.shape != (11,):
+        raise ValueError(
+            f"Expected 11 superquadric parameters, got {initial_guess.shape}"
+        )
 
-    # Build KD-tree once for the surface→data half of chamfer (used inside
-    # superquadric_residual on every Jacobian evaluation). Defaults to the
-    # inlier cloud; pass ``surface_data_cloud`` for a richer reference cloud.
+    initial_guess = np.clip(
+        initial_guess,
+        lower_bounds,
+        upper_bounds
+    )
+
     if lambda_surface > 0.0 and n_surface_samples > 0:
-        ref_cloud = points if surface_data_cloud is None else np.asarray(surface_data_cloud, dtype=float)
+        ref_cloud = (
+            points if surface_data_cloud is None
+            else np.asarray(surface_data_cloud, dtype=float)
+        )
         data_tree = cKDTree(ref_cloud)
     else:
         data_tree = None
@@ -272,7 +386,14 @@ def fitGeometricModel(points, normals=None, initial_guess=None, lambda_weight=0.
         result = least_squares(
             superquadric_residual,
             initial_guess,
-            args=(points, normals, lambda_weight, 0.02, residual_type, lambda_size),
+            args=(
+                points,
+                normals,
+                lambda_weight,
+                0.02,
+                residual_type,
+                lambda_size
+            ),
             kwargs=dict(
                 data_tree=data_tree,
                 n_surface_samples=int(n_surface_samples),
@@ -285,8 +406,11 @@ def fitGeometricModel(points, normals=None, initial_guess=None, lambda_weight=0.
             xtol=xtol,
             ftol=ftol,
         )
+
         return result.x
-    except Exception:
+
+    except Exception as e:
+        print(f"Superquadric fitting failed: {e}")
         return initial_guess
 
 
@@ -325,19 +449,41 @@ def geometric_residuals(params, points):
 
 
 #--------------------------------------------------------------------------------------------------
-def implicit_f_minus_one(params, points):
+def implicit_f_minus_one(primitive_type, params, points):
     """
     Implicit function value F(x,y,z)-1 in the model's canonical frame
     (no gradient normalization). Useful to spot degenerate fits where
     |d_geo| is small but |F-1| is large.
     """
-    a1, a2, a3, eps1, eps2, rx, ry, rz, tx, ty, tz = params
-    R = Rotation.from_rotvec([rx, ry, rz]).as_matrix()
-    t = np.array([tx, ty, tz], dtype=float)
+
     P = np.asarray(points, dtype=float)
-    P_canon = (P - t) @ R
-    x, y, z = P_canon[:, 0], P_canon[:, 1], P_canon[:, 2]
-    return F(x, y, z, a1, a2, a3, eps1, eps2) - 1.0
+    params = np.asarray(params, dtype=float)
+    if primitive_type == "sphere":
+        if params.shape != (4,):
+            raise ValueError(
+                f"Expected 4 sphere parameters, got {params.shape}"
+            )
+
+        center = params[:3]
+        radius = params[3]
+
+        if radius <= 0:
+            raise ValueError("Sphere radius must be positive")
+
+        distances_squared = np.sum(
+            (P - center) ** 2,
+            axis=1
+        )
+
+        return distances_squared / (radius ** 2) - 1.0
+    else:
+        a1, a2, a3, eps1, eps2, rx, ry, rz, tx, ty, tz = params
+        R = Rotation.from_rotvec([rx, ry, rz]).as_matrix()
+        t = np.array([tx, ty, tz], dtype=float)
+        P = np.asarray(points, dtype=float)
+        P_canon = (P - t) @ R
+        x, y, z = P_canon[:, 0], P_canon[:, 1], P_canon[:, 2]
+        return F(x, y, z, a1, a2, a3, eps1, eps2) - 1.0
 
 
 #--------------------------------------------------------------------------

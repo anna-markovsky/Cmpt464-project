@@ -2804,20 +2804,47 @@ def global_multi_model_RANSAC(
             n_surface_samples=n_surface_samples,
         )
 
-        residuals = superquadric_residual(refitted, P_unexplained)
-        inlier_local = np.flatnonzero(np.abs(residuals) < eps)
-        inlier_global = unexplained_indices[inlier_local]
-        # Reassign and refine all primitives together.
-        if len(inlier_global) >= min_inliers:
-            models.append(
-                {
-                    "params": np.asarray(refitted, dtype=float),
-                    "inlier_indices": np.asarray(inlier_global, dtype=int),
-                    "n_inliers": int(len(inlier_global)),
-                    "score": float(len(inlier_global)),
-                    "tokens": frozenset(inlier_global.tolist()),
-                }
-            )
+        if not np.all(np.isfinite(refitted)):
+            continue
+        if primitive_type == "sphere":
+            if len(refitted) != 4 or refitted[3] <= 0:
+                continue
+        else:
+            scales = np.asarray(refitted[:3], dtype=float)
+
+            if (
+                len(refitted) != 5
+                or np.any(scales <= 0)
+                or scales.max() / max(scales.min(), 1e-12)
+                    > max_aspect_ratio
+            ):
+                continue
+            e1, e2 = float(refitted[3]), float(refitted[4])
+            if not (
+                eps_lb + eps_tol <= e1 <= eps_ub - eps_tol
+                and eps_lb + eps_tol <= e2 <= eps_ub - eps_tol
+            ):
+                continue
+        # Replace super quadric residuals with computeConsensus    
+        fallback_inliers_local = computeConsensus(
+            primitive_type,
+            refitted,
+            _cluster,
+            eps,
+            normals=_cluster_normals,
+            f1_tau=f1_tau,
+            normal_angle_thresh=normal_angle_thresh,
+        )
+        fallback_inliers = comp_indices[fallback_inliers_local]
+        if len(fallback_inliers) >= min_inliers:
+
+            models.append({
+                "params": np.asarray(refitted, dtype=float),
+                "inlier_indices": np.asarray(fallback_inliers, dtype=int),
+                "n_inliers": int(len(fallback_inliers)),
+                "score": float(len(fallback_inliers)),
+                "tokens": frozenset(fallback_inliers.tolist()),
+            })
 
     # ------------------------------------------
     # STEP 6: Optional primitive fission
@@ -2840,8 +2867,14 @@ def global_multi_model_RANSAC(
         P,
         N,
         eps=eps,
-        n_iters=5,
+        n_iters=10,
         min_inliers=min_inliers,
+        lambda_weight=lambda_weight,
+        loss=loss,
+        f_scale=f_scale,
+        residual_type=residual_type,
+        lambda_size=lambda_size,
+        max_aspect_ratio=max_aspect_ratio,
         verbose=verbose,
     )
 

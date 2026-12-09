@@ -53,8 +53,8 @@ def plot_patches(patches, data):
     ax = fig.add_subplot(111, projection='3d')
 
     # generate distinct colors
-    cmap = plt.cm.get_cmap('tab20', len(patches))
-
+    #cmap = plt.cm.get_cmap('tab20', len(patches))
+    cmap = plt.colormaps.get_cmap('tab20').resampled(len(patches))
     for pid, patch in enumerate(patches):
         patch_points = data[patch]
 

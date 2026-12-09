@@ -5,6 +5,7 @@ import matplotlib.pyplot as plt
 
 from .optimization import (
     E1_total,
+    _pca_initial_guess,
     eps_bounds_for_residual,
     fitGeometricModel,
     geometric_residuals,
@@ -94,7 +95,7 @@ def computeConsensus(
 
     else:
         d_geo = geometric_residuals(params, P)
-        f1 = implicit_f_minus_one(params, P)
+        f1 = implicit_f_minus_one(primitive_type,params, P)
 
         mask = (np.abs(d_geo) < eps) & (np.abs(f1) < float(f1_tau))
 
@@ -567,6 +568,7 @@ def _normalize_normals(normals: np.ndarray) -> np.ndarray:
 
 #--------------------------------------------------------------------------------------------------
 def gair_graphcut(
+    primitive_type,
     data,
     graph,
     normals,
@@ -625,7 +627,7 @@ def gair_graphcut(
     d_norm = normalized_residual_err(params, P, (1.5 ** 2) * eps)
 
     # Optional raw-implicit gate: if a point already violates |F-1|<tau, make inlier expensive.
-    f1 = np.abs(implicit_f_minus_one(params, P))
+    f1 = np.abs(implicit_f_minus_one(primitive_type, params, P))
     if np.isfinite(f1_tau):
         cost_inlier = cost_inlier.copy()
         cost_inlier[f1 >= float(f1_tau)] = 1.0
@@ -686,6 +688,7 @@ def gair_graphcut(
 
 #--------------------------------------------------------------------------------------------------
 def _gair_refine_labels(
+    primitive_type,
     data,
     graph,
     normals,
@@ -704,7 +707,7 @@ def _gair_refine_labels(
     if refinement_mode == "e1":
         return gair_e1_only(params, data, eps)
     if refinement_mode == "e1_e2":
-        return gair_graphcut(data, graph, normals, params, eps, edges=edges, f1_tau=f1_tau)
+        return gair_graphcut(primitive_type, data, graph, normals, params, eps, edges=edges, f1_tau=f1_tau)
     raise ValueError(f"Unknown refinement_mode={refinement_mode!r}; expected 'e1' or 'e1_e2'")
 
 
@@ -874,6 +877,7 @@ def refine_gair_e1_inner_loop(
 
     for _ in range(int(max_inner_iters)):
         I_tilde = _gair_refine_labels(
+            primitive_type,
             P,
             graph,
             normals,
@@ -1870,8 +1874,30 @@ def filter_primitives_by_inlier_density(
                   f"density={d:.1f} < {threshold:.1f}")
 
     return filtered
+def jaccard_overlap(left, right):
+    a, b = set(left), set(right)
+    union = a | b
+    if not union:
+        return 1.0  # Explicit convention for two empty sets.
+    return len(a & b) / len(union)
 
 
+def remove_duplicate_candidates(candidates, overlap_threshold=0.8):
+    sorted_candidates = sorted(candidates, key=lambda x: x['score'], reverse=True)
+    
+    kept = []
+    for candidate in sorted_candidates:
+        is_duplicate = False
+        for existing in kept:
+            
+            if jaccard_overlap(candidate['tokens'], existing['tokens']) >= overlap_threshold:
+                is_duplicate = True
+                break
+        
+        if not is_duplicate:
+            kept.append(candidate)
+            
+    return kept
 #--------------------------------------------------------------------------------------------------
 def competitive_reassignment(
     models: list,
@@ -2531,5 +2557,292 @@ def sequential_RANSAC(
     elif verbose:
         print("[Sequential] Density filter skipped "
               "(density_filter_min_ratio<=0).")
+
+    return models
+
+
+def global_multi_model_RANSAC(
+    primitive_type,
+    data,
+    normals,
+    eps,
+    max_models=10,
+    m=1000,
+    seed=0,
+    min_inliers=30,
+    verbose=True,
+
+    show_plots=False,
+    *,
+    use_e1_refinement: bool = True,
+    refinement_mode: str = "e1_e2",
+    refinement_max_iters: int = 15,
+    refinement_min_inliers: int = 20,
+    inner_ransac_iters: int = 10,
+    no_improve_patience: int = 30,
+    improvement_plot: bool = True,
+    plot_graph: bool = False,
+    plot_patches: bool = False,
+    lambda_weight=0.2,
+    loss="soft_l1",
+    f_scale=1.0,
+    f1_tau: float = 0.15,
+    min_patch_size: int = 20,
+    max_aspect_ratio: float = 3.5,
+    normal_angle_thresh: float = 60.0,
+    n_jobs: int = -1,
+    precomputed_graph=None,
+    precomputed_patches=None,
+    precomputed_edges=None,
+    chamfer_max: float = float("inf"),
+    residual_type: str = "algebraic",
+    graph_normal_coherency_thresh: float = 0.0,
+    graph_coherency_consistency_thresh=None,
+    mss_size: int = 40,
+    local_k_patches=10,
+    lambda_size: float = 0.0,
+    lambda_surface: float = 0.0,
+    n_surface_samples: int = 0,
+    min_cc_size: int = 1,
+):
+
+    P = np.asarray(data, dtype=float)
+    N = np.asarray(normals) if normals is not None else None
+
+    rng = np.random.default_rng(seed)
+
+    # ------------------------------------------
+    # STEP 1: Build graph and patches globally
+    # ------------------------------------------
+
+    G, r = initializeGraph(
+        P,
+        m=30,
+        r_factor=0.05,
+        normals=N,
+    )
+
+    patches, point_to_patch = define_patches(
+        G,
+        P,
+        min_patch_size=min_patch_size,
+        seed=seed,
+    )
+
+    # ------------------------------------------
+    # STEP 2: Generate candidates globally
+    # ------------------------------------------
+
+    candidates = []
+
+    # Generate MSS samples across the entire cloud.
+    # Reuse your existing _ransac_single_trial.
+    eps_tol = 0.0 if residual_type == "radial" else 0.05
+    if verbose:
+        print("=" * 60)
+        print(f"STEP 4: RANSAC Candidates ({m} trials, n_jobs={n_jobs})")
+        print("=" * 60)
+
+    eps_lb, eps_ub = eps_bounds_for_residual(residual_type)
+    trial_seeds = rng.integers(
+        0, 10_000_000, size=m
+    )
+    try:
+        from joblib import Parallel, delayed
+        candidates_raw = Parallel(n_jobs=n_jobs, prefer="processes", verbose=0)(
+            delayed(_ransac_single_trial)(
+                primitive_type,
+                s, patches, P, N, eps, f1_tau,
+                lambda_weight, loss, f_scale, max_aspect_ratio, eps_tol,
+                residual_type, mss_size, local_k_patches, lambda_size,
+            )
+            for s in trial_seeds
+        )
+    except ImportError:
+        if verbose:
+            print("  joblib not installed — running sequentially. "
+                  "Install with: pip install joblib")
+        candidates_raw = [
+            _ransac_single_trial(
+                primitive_type,
+                s, patches, P, N, eps, f1_tau,
+                lambda_weight, loss, f_scale, max_aspect_ratio, eps_tol,
+                residual_type, mss_size, local_k_patches, lambda_size,
+            )
+            for s in trial_seeds
+        ]
+
+    candidates = [c for c in candidates_raw if c is not None]
+    if verbose:
+        print(f"  Valid RANSAC candidates: {len(candidates)}")
+
+    if not candidates:
+        if verbose:
+            print("[Global RANSAC] No valid candidates generated.")
+        return []
+    candidates = [
+        {
+            "params": np.asarray(params, dtype=float),
+            "inlier_indices": np.asarray(inliers, dtype=int),
+            "n_inliers": int(len(inliers)),
+            "score": float(len(inliers)),
+            "tokens": frozenset(np.asarray(inliers, dtype=int).tolist()),
+
+        }
+        for params, inliers in candidates
+    ]
+
+
+    # ------------------------------------------
+    # STEP 3: Remove duplicate candidates
+    # ------------------------------------------
+
+    candidates = remove_duplicate_candidates(
+            candidates,
+            overlap_threshold=0.8,
+    )
+
+
+    # ------------------------------------------
+    # STEP 4: Select initial primitive collection
+    # ------------------------------------------
+    from .math import evaluate_fit_chamfer
+
+   # models = candidates[:max_models]
+    models = sorted(
+        candidates,
+        key=lambda x: x["score"],
+        reverse=True,
+    )[:max_models]
+    # Select candidates using marginal coverage rather than individual inlier counts.
+
+    selected_models = []
+    covered_inliers = set()
+    remaining = list(candidates)
+    while len(selected_models) < max_models and remaining:
+        best_candidate = max(
+            remaining,
+            key=lambda c: len(c["tokens"] - covered_inliers),
+        )
+        inliers_best = best_candidate["tokens"]
+
+        # Calculate how many new inliers are added
+        marginal_gain = len(inliers_best - covered_inliers)
+        if marginal_gain == 0:
+            break
+            
+        selected_models.append(best_candidate)
+        covered_inliers.update(inliers_best)
+        remaining = [c for c in remaining if c is not best_candidate]
+
+    models = selected_models
+
+    # ------------------------------------------
+    # STEP 5: Competitive assignment/refinement
+    # ------------------------------------------
+
+    models = competitive_reassignment(
+        models,
+        P,
+        N,
+        eps=eps,
+        n_iters=10,
+        min_inliers=min_inliers,
+        lambda_weight=lambda_weight,
+        loss=loss,
+        f_scale=f_scale,
+        residual_type=residual_type,
+        lambda_size=lambda_size,
+        max_aspect_ratio=max_aspect_ratio,
+        verbose=verbose,
+    )
+    # Identify sufficiently large unexplained connected components.
+    from scipy.spatial import cKDTree
+    from scipy.sparse.csgraph import connected_components
+
+    n_points = len(P)
+    explained_mask = np.zeros(n_points, dtype=bool)
+
+    for m in models:
+        explained_mask[m["inlier_indices"]] = True
+
+    unexplained_indices = np.flatnonzero(~explained_mask)
+    large_components = []
+
+    if len(unexplained_indices) >= min_inliers:
+        P_unexplained = P[unexplained_indices]
+        tree = cKDTree(P_unexplained)
+
+        adj_matrix = tree.sparse_distance_matrix(tree, max_distance=eps, output_type="coo_matrix")
+        n_components, labels = connected_components(adj_matrix, directed=False)
+
+        for comp_id in range(n_components):
+            local_idx = np.flatnonzero(labels == comp_id)
+            if len(local_idx) >= min_inliers:
+                global_idx = unexplained_indices[local_idx]
+                large_components.append(global_idx)
+
+    # Apply PCA fallback to each large unexplained component.
+    for comp_indices in large_components:
+        _cluster = P[comp_indices]
+        _cluster_normals = N[comp_indices] if N is not None else None
+
+        fallback_init = _pca_initial_guess(_cluster)
+        refitted = fitGeometricModel(
+            primitive_type,
+            _cluster,
+            normals=_cluster_normals,
+            initial_guess=fallback_init,
+            lambda_weight=lambda_weight,
+            loss=loss,
+            f_scale=f_scale,
+            xtol=1e-5,
+            ftol=1e-5,
+            residual_type=residual_type,
+            lambda_size=lambda_size,
+            lambda_surface=lambda_surface,
+            n_surface_samples=n_surface_samples,
+        )
+
+        residuals = superquadric_residual(refitted, P_unexplained)
+        inlier_local = np.flatnonzero(np.abs(residuals) < eps)
+        inlier_global = unexplained_indices[inlier_local]
+        # Reassign and refine all primitives together.
+        if len(inlier_global) >= min_inliers:
+            models.append(
+                {
+                    "params": np.asarray(refitted, dtype=float),
+                    "inlier_indices": np.asarray(inlier_global, dtype=int),
+                    "n_inliers": int(len(inlier_global)),
+                    "score": float(len(inlier_global)),
+                    "tokens": frozenset(inlier_global.tolist()),
+                }
+            )
+
+    # ------------------------------------------
+    # STEP 6: Optional primitive fission
+    # ------------------------------------------
+
+    models = primitive_fission(
+        models,
+        P,
+        N,
+        eps=eps,
+        min_inliers=min_inliers,
+        verbose=verbose,
+    )
+    # -----------------------------------------------------------
+    # STEP 7: Perform competitive reassignment after PCA fallback
+    # -----------------------------------------------------------
+
+    models = competitive_reassignment(
+        models,
+        P,
+        N,
+        eps=eps,
+        n_iters=5,
+        min_inliers=min_inliers,
+        verbose=verbose,
+    )
 
     return models

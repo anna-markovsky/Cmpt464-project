@@ -42,21 +42,32 @@ def eps_bounds_for_residual(residual_type: str):
         return 0.1, 2.0
     return 0.3, 1.3
 
-def sphere_residual(params, points, normals=None, lambda_weight=0.0):
+def sphere_residual(params, points):
     """
-    Sphere parameters:
-        [cx, cy, cz, r]
+    Computes the residuals for a sphere model.
+
+    Parameters:
+    - params: array of 4 parameters [cx, cy, cz, r]
+        - cx, cy, cz: sphere center
+        - r: radius
+    - points: (N, 3) array of 3D points
+
+    Returns:
+    - residuals: (N,) array of differences from the canonical surface F(x, y, z) = 1
     """
     center = params[:3]
     radius = params[3]
 
-    # Distance from each point to the sphere center
-    distances = np.linalg.norm(points - center, axis=1)
+    # (N, 3): Broadcast center array across each 3D point
+    translated_points = points - center
+    # (N,): Caluculate norm for each point
+    distances = np.linalg.norm(translated_points, axis=1)
 
     # Radial residual: distance should equal radius
+    # TODO: Check that normalization/scaling isn't needed
     residuals = distances - radius
-
     return residuals
+
 def superquadric_residual(params, points, normals=None, lambda_weight=0.2, lambda_eps=0.0,
                           residual_type: str = "algebraic", lambda_size: float = 0.0,
                           data_tree=None, n_surface_samples: int = 0,
@@ -70,6 +81,7 @@ def superquadric_residual(params, points, normals=None, lambda_weight=0.2, lambd
       - e1, e2: shape parameters
       - px, py, pz: translation vector
       - rx, ry, rz: rotation vector (axis-angle representation)
+      - (Project Note: Why is this not in order of params? The last two are swapped)
     - points: (N, 3) array of 3D points
     - normals: (N, 3) array of true surface normals (optional)
     - lambda_weight: Weight for the normal consistency penalty
@@ -324,13 +336,13 @@ def fitGeometricModel(
             result = least_squares(
                 sphere_residual,
                 initial_guess,
-                args=(points, normals, lambda_weight),
+                args=([points]),
                 bounds=(lower_bounds, upper_bounds),
                 method="trf",
                 loss=loss,
                 f_scale=f_scale,
                 xtol=xtol,
-                ftol=ftol,
+                ftol=ftol
             )
 
             return result.x
@@ -404,7 +416,7 @@ def fitGeometricModel(
             loss=loss,
             f_scale=f_scale,
             xtol=xtol,
-            ftol=ftol,
+            ftol=ftol
         )
 
         return result.x

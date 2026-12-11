@@ -112,7 +112,8 @@ def computeConsensus(
 
 #--------------------------------------------------------------------------------------------------
 def _param_bounds(P_all: np.ndarray, residual_type: str = "algebraic"):
-    """Shared TRF bounds for superquadric + pose from full cloud extent."""
+    """Shared TRF bounds for (superquadric + pose) OR sphere from full cloud extent."""
+
     P_all = np.asarray(P_all, dtype=float)
     mins_all = P_all.min(axis=0)
     maxs_all = P_all.max(axis=0)
@@ -124,16 +125,56 @@ def _param_bounds(P_all: np.ndarray, residual_type: str = "algebraic"):
     # cannot exceed the diagonal of the point cloud it was fit to.
     # Using diag (not diag/2) gives a 2x safety margin.
     scale_upper = float(np.clip(diag, 0.2, 10.0))
+    lower = None
+    upper = None
 
-    eps_lb, eps_ub = eps_bounds_for_residual(residual_type)
-    lower = np.array(
-        [0.1, 0.1, 0.1, eps_lb, eps_lb, -2 * np.pi, -2 * np.pi, -2 * np.pi, t_lower[0], t_lower[1], t_lower[2]],
-        dtype=float,
-    )
-    upper = np.array(
-        [scale_upper, scale_upper, scale_upper, eps_ub, eps_ub, 2 * np.pi, 2 * np.pi, 2 * np.pi, t_upper[0], t_upper[1], t_upper[2]],
-        dtype=float,
-    )
+    if (residual_type == "sphere"):
+        # Treat the sphere center as the same as the superquadric's translation vector
+        # Treat the radius as the size parameters
+        lower = np.array(
+            t_lower[0], t_lower[1], t_lower[2],
+            0.1
+        )
+        upper = np.array(
+            t_upper[0], t_upper[1], t_upper[2],
+            scale_upper
+        )
+    else:
+        """ (Copied from superquadric_residual)
+        - params: array of 11 parameters [a1, a2, a3, e1, e2, rx, ry, rz, px, py, pz]
+        - a1, a2, a3: size parameters
+        - e1, e2: shape parameters
+        - rx, ry, rz: rotation vector (axis-angle representation)
+        - px, py, pz: translation vector
+
+        - a1, a2, a3: [0.1, scale_upper]
+        - e1, e2: [eps_lb, eps_ub]
+        - rx, ry, rz: [-2pi, 2pi]
+        - px, py, pz: [t_lower[:], t_upper[:]]
+        """
+        eps_lb, eps_ub = eps_bounds_for_residual(residual_type)
+        neg_tau = -2 * np.pi
+        pos_tau =  2 * np.pi        
+        lower = np.array(
+            [
+                0.1, 0.1, 0.1, 
+                eps_lb, eps_lb,
+                neg_tau, neg_tau, neg_tau,
+                t_lower[0], t_lower[1], t_lower[2]
+            ],
+            dtype=float
+        )
+
+        upper = np.array(
+            [
+                scale_upper, scale_upper, scale_upper, 
+                eps_ub, eps_ub, 
+                pos_tau, pos_tau, pos_tau, 
+                t_upper[0], t_upper[1], t_upper[2]
+            ],
+            dtype=float
+        )
+
     return lower, upper
 
 
@@ -802,21 +843,21 @@ def inner_ransac(
     local_best = computeConsensus(primitive_type, best_h, pts_inlier, eps, f1_tau=f1_tau)
     best_consensus = idx[local_best]
 
-    # Final refit on ALL GAIR inliers using the best candidate as initialization.
-    lower, upper = _param_bounds(P[idx], residual_type=residual_type)
     try:
-
         if (primitive_type == "sphere"):
+            lower, upper = _param_bounds(P[idx], residual_type="sphere")
             res = least_squares(
-            sphere_residual,
-            np.clip(best_h, lower, upper),
-            args=(P[idx], None, lambda_weight, 0.02, residual_type, lambda_size),
-            bounds=(lower, upper),
-            method="trf",
-            loss=loss,
-            f_scale=f_scale,
+                sphere_residual,
+                np.clip(best_h, lower, upper),
+                args=([P[idx]]),
+                bounds=(lower, upper),
+                method="trf",
+                loss=loss,
+                f_scale=f_scale
             ) 
         else: 
+            # Final refit on ALL GAIR inliers using the best candidate as initialization.
+            lower, upper = _param_bounds(P[idx], residual_type=residual_type)          
             res = least_squares(
                 superquadric_residual,
                 np.clip(best_h, lower, upper),
@@ -824,8 +865,9 @@ def inner_ransac(
                 bounds=(lower, upper),
                 method="trf",
                 loss=loss,
-                f_scale=f_scale,
+                f_scale=f_scale
             )
+
         h_full = res.x
         scales_full = np.asarray(h_full[:3], dtype=float)
         if np.all(np.isfinite(scales_full)) and np.all(scales_full > 0):

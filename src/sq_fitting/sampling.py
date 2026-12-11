@@ -325,7 +325,7 @@ def sample_sphere_surface(params, n_points=1000):
             f"Expected 4 sphere parameters, got {params.shape}"
         )
 
-    centroid = params[:3]
+    center = params[:3]
     radius = params[3]
 
     if radius <= 0:
@@ -339,7 +339,7 @@ def sample_sphere_surface(params, n_points=1000):
     unit_vec = vec / np.maximum(norms, 1e-12)
 
     # Scale by radius and translate to sphere centre
-    surface_points = centroid + radius * unit_vec
+    surface_points = center + (radius * unit_vec)
 
     return surface_points
 

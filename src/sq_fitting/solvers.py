@@ -1242,94 +1242,82 @@ def singlemodel_RANSAC(
     candidates.sort(key=lambda c: c[1].size, reverse=True)
     shortlist = candidates[:_TOP_K]
 
-
-
     # MSAC
-    #msac_candidates = []
-    #for params_c, inliers_c in shortlist:
-    #    # Calculate residuals for ALL points in P
+    msac_candidates = []
+    for params_c, inliers_c in shortlist:
+        # Calculate residuals for ALL points in P
 
-     #   a, b, c = params_c[:3]
-     #   x, y = P[:, 0], P[:, 1]
-     #   raw_dist = np.abs(a * x + b * y + c) / np.sqrt(a**2 + b**2)
-     #   sq_dist = raw_dist ** 2
-     #   msac_cost = np.minimum(sq_dist, eps ** 2)
-     #   residuals = raw_dist, np.sum(msac_cost)
+        a, b, c = params_c[:3]
+        x, y = P[:, 0], P[:, 1]
+        raw_dist = np.abs(a * x + b * y + c) / np.sqrt(a**2 + b**2)
+        sq_dist = raw_dist ** 2
+        msac_cost = np.minimum(sq_dist, eps ** 2)
+        residuals = raw_dist, np.sum(msac_cost)
 
 
 
-       # msac_candidates.append(
-       #     (params_c, inliers_c, msac_cost)
-       # )
+        msac_candidates.append(
+            (params_c, inliers_c, msac_cost)
+        )
 
     # Lower MSAC cost is better
     #msac_candidates.sort(key=lambda l: float(l[2]))
-    #msac_candidates.sort(key=lambda l: float(np.sum(l[2])))
-    #shortlist = [
-    #    (params_c, inliers_c)
-    #    for params_c, inliers_c, cost in msac_candidates[:_TOP_K]
-    #]
+    msac_candidates.sort(key=lambda l: float(np.sum(l[2])))
+    shortlist = [
+        (params_c, inliers_c)
+        for params_c, inliers_c, cost in msac_candidates[:_TOP_K]
+    ]
 
 
     #       LORANSAC
 
-    #lo_candidates = []
+    lo_candidates = []
 
-    #for params_c, inliers_c in shortlist:
+    for params_c, inliers_c in shortlist:
+        lo_params = params_c
+        lo_inliers = inliers_c
+        if inliers_c.size >= refinement_min_inliers:
+            for i in range(2):
+                refined_params = fitGeometricModel(
+                    primitive_type,
+                    P[lo_inliers],
+                    normals=N[lo_inliers] if N is not None else None,
+                    initial_guess=lo_params,
+                    lambda_weight=lambda_weight,
+                    loss=loss,
+                    f_scale=f_scale,
+                    xtol=1e-5,
+                    ftol=1e-5,
+                    residual_type=residual_type,
+                    lambda_size=lambda_size,
+                    lambda_surface=lambda_surface,
+                    n_surface_samples=n_surface_samples,
+                )
+                refined_inliers = computeConsensus(
+                    primitive_type,
+                    refined_params,
+                    P,
+                    eps,
+                    normals=N,
+                    f1_tau=f1_tau,
+                    normal_angle_thresh=normal_angle_thresh,
+               )
+                if refined_inliers.size > lo_inliers.size:
+                    lo_params = refined_params
+                    lo_inliers = refined_inliers
+                else:
+                   break
 
-    #    # Start with the original candidate
-      #  lo_params = params_c
-     #   lo_inliers = inliers_c
-#
-#        # Only locally optimize candidates with enough inliers
-       # if inliers_c.size >= refinement_min_inliers:
-#
-         #   for _ in range(2):
-
-                # Refit the model using its current inliers
-          #      refined_params = fitGeometricModel(
-          #          P[lo_inliers],
-          #          normals=N[lo_inliers] if N is not None else None,
-          #          initial_guess=lo_params,
-          #          lambda_weight=lambda_weight,
-          #          loss=loss,
-          #          f_scale=f_scale,
-          #          xtol=1e-5,
-          #          ftol=1e-5,
-          #          residual_type=residual_type,
-          #          lambda_size=lambda_size,
-          #          lambda_surface=lambda_surface,
-          #          n_surface_samples=n_surface_samples,
-          #      )
-
-                    # Recalculate consensus on the full input cloud
-           #     refined_inliers = computeConsensus(
-           #         refined_params,
-           #        P,
-           #         eps,
-           #         normals=N,
-           #         f1_tau=f1_tau,
-           #         normal_angle_thresh=normal_angle_thresh,
-           #     )
-
-           #     # Accept only if consensus improves
-            #    if refined_inliers.size > lo_inliers.size:
-           #         lo_params = refined_params
-            #        lo_inliers = refined_inliers
-            #    else:
-            #       break
-
-        #lo_candidates.append((lo_params, lo_inliers))
+        lo_candidates.append((lo_params, lo_inliers))
 
     # Replace the original shortlist with locally optimized candidates
-   # shortlist = lo_candidates
-
-
-
+    shortlist = lo_candidates
+    candidates.sort(key=lambda c: c[1].size, reverse=True)
+    shortlist = candidates[:_TOP_K] 
 
     from .math import evaluate_fit_chamfer
     from .optimization import _pca_initial_guess_sphere
-    best_params, best_inliers = shortlist[0]  # fallback: most inliers
+    best_params, best_inliers = shortlist[0]
     best_cd = float('inf')
     for params_c, inliers_c in shortlist:
         if inliers_c.size < refinement_min_inliers:
@@ -2734,6 +2722,14 @@ def global_multi_model_RANSAC(
         selected_models.append(best_candidate)
         covered_inliers.update(inliers_best)
         remaining = [c for c in remaining if c is not best_candidate]
+
+    models = selected_models
+
+#### Perform PROSAC to find candidates
+
+
+
+
 
     models = selected_models
 

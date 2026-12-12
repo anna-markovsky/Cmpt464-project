@@ -2828,8 +2828,10 @@ def global_multi_model_RANSAC(
     for comp_indices in large_components:
         _cluster = P[comp_indices]
         _cluster_normals = N[comp_indices] if N is not None else None
-
-        fallback_init = _pca_initial_guess(_cluster)
+        if (primitive_type ==  "sphere"):
+            fallback_init = _pca_initial_guess_sphere(_cluster)
+        else:
+            fallback_init = _pca_initial_guess(_cluster)
         refitted = fitGeometricModel(
             primitive_type,
             _cluster,

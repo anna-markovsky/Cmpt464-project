@@ -884,7 +884,7 @@ def inner_ransac(
 
 #--------------------------------------------------------------------------------------------------
 def refine_gair_e1_inner_loop(
-    primitve_type,
+    primitive_type,
     data,
     h0: np.ndarray,
     I0: np.ndarray,
@@ -1285,115 +1285,116 @@ def singlemodel_RANSAC(
     shortlist = candidates[:_TOP_K]
 
     # MSAC
-    msac_candidates = []
-    for params_c, inliers_c in shortlist:
+    #msac_candidates = []
+    #for params_c, inliers_c in shortlist:
         # Calculate residuals for ALL points in P
 
-        a, b, c = params_c[:3]
-        x, y = P[:, 0], P[:, 1]
-        raw_dist = np.abs(a * x + b * y + c) / np.sqrt(a**2 + b**2)
-        sq_dist = raw_dist ** 2
-        msac_cost = np.minimum(sq_dist, eps ** 2)
-        residuals = raw_dist, np.sum(msac_cost)
+     #   a, b, c = params_c[:3]
+     #   x, y = P[:, 0], P[:, 1]
+     #   raw_dist = np.abs(a * x + b * y + c) / np.sqrt(a**2 + b**2)
+     #   sq_dist = raw_dist ** 2
+     #   msac_cost = np.minimum(sq_dist, eps ** 2)
+     #   residuals = raw_dist, np.sum(msac_cost)
 
 
 
-        msac_candidates.append(
-            (params_c, inliers_c, msac_cost)
-        )
+    #    msac_candidates.append(
+      #      (params_c, inliers_c, msac_cost)
+       # )
 
     # Lower MSAC cost is better
-    #msac_candidates.sort(key=lambda l: float(l[2]))
-    msac_candidates.sort(key=lambda l: float(np.sum(l[2])))
-    shortlist = [
-        (params_c, inliers_c)
-        for params_c, inliers_c, cost in msac_candidates[:_TOP_K]
-    ]
+  # msac_candidates.sort(key=lambda l: float(np.sum(l[2])))
+   # shortlist = [
+    #    (params_c, inliers_c)
+     #   for params_c, inliers_c, cost in msac_candidates[:_TOP_K]
+    #]
 
 
     #       LORANSAC
 
-    lo_candidates = []
+    #lo_candidates = []
 
-    for params_c, inliers_c in shortlist:
-        lo_params = params_c
-        lo_inliers = inliers_c
-        if inliers_c.size >= refinement_min_inliers:
-            for i in range(2):
-                refined_params = fitGeometricModel(
-                    primitive_type,
-                    P[lo_inliers],
-                    normals=N[lo_inliers] if N is not None else None,
-                    initial_guess=lo_params,
-                    lambda_weight=lambda_weight,
-                    loss=loss,
-                    f_scale=f_scale,
-                    xtol=1e-5,
-                    ftol=1e-5,
-                    residual_type=residual_type,
-                    lambda_size=lambda_size,
-                    lambda_surface=lambda_surface,
-                    n_surface_samples=n_surface_samples,
-                )
-                refined_inliers = computeConsensus(
-                    primitive_type,
-                    refined_params,
-                    P,
-                    eps,
-                    normals=N,
-                    f1_tau=f1_tau,
-                    normal_angle_thresh=normal_angle_thresh,
-               )
-                if refined_inliers.size > lo_inliers.size:
-                    lo_params = refined_params
-                    lo_inliers = refined_inliers
-                else:
-                   break
-
-        lo_candidates.append((lo_params, lo_inliers))
+    #for params_c, inliers_c in shortlist:
+    #    lo_params = params_c
+    #    lo_inliers = inliers_c
+    #    if inliers_c.size >= refinement_min_inliers:
+    #        for i in range(2):
+    #            refined_params = fitGeometricModel(
+    #                primitive_type,
+    #                P[lo_inliers],
+    #                normals=N[lo_inliers] if N is not None else None,
+    #                initial_guess=lo_params,
+    #                lambda_weight=lambda_weight,
+    #                loss=loss,
+    #                f_scale=f_scale,
+    #                xtol=1e-5,
+    #                ftol=1e-5,
+    #                residual_type=residual_type,
+    #                lambda_size=lambda_size,
+    #                lambda_surface=lambda_surface,
+    #                n_surface_samples=n_surface_samples,
+    #            )
+     #           refined_inliers = computeConsensus(
+     #               primitive_type,
+     #               refined_params,
+     #               P,
+     #               eps,
+     #               normals=N,
+     #               f1_tau=f1_tau,
+     #              normal_angle_thresh=normal_angle_thresh,
+      #         )
+      #          if refined_inliers.size > lo_inliers.size:
+      #             lo_params = refined_params
+      #              lo_inliers = refined_inliers
+      #          else:
+      #             break
+#
+#        lo_candidates.append((lo_params, lo_inliers))
 
     # Replace the original shortlist with locally optimized candidates
-    shortlist = lo_candidates
-    candidates.sort(key=lambda c: c[1].size, reverse=True)
-    shortlist = candidates[:_TOP_K] 
+    #shortlist = lo_candidates
+   # candidates.sort(key=lambda c: c[1].size, reverse=True)
+    #shortlist = candidates[:_TOP_K] 
 
-    from .math import evaluate_fit_chamfer
-    from .optimization import _pca_initial_guess_sphere
-    best_params, best_inliers = shortlist[0]
-    best_cd = float('inf')
-    for params_c, inliers_c in shortlist:
-        if inliers_c.size < refinement_min_inliers:
-            continue
-        try:
-            cd = float(evaluate_fit_chamfer(primitive_type, params_c, P[inliers_c]))
-        except Exception:
-            continue
-        if cd < best_cd:
-            best_cd = cd
-            best_params, best_inliers = params_c, inliers_c
+    #Improvement to sequential uncomment this later TODO
+    #from .math import evaluate_fit_chamfer
+    #from .optimization import _pca_initial_guess_sphere
+    #best_params, best_inliers = shortlist[0]
+    #best_cd = float('inf')
+    #for params_c, inliers_c in shortlist:
+    #    if inliers_c.size < refinement_min_inliers:
+    #        continue
+    #    try:
+    #        cd = float(evaluate_fit_chamfer(primitive_type, params_c, P[inliers_c]))
+    #    except Exception:
+    #        continue
+    #    if cd < best_cd:
+    #        best_cd = cd
+    #        best_params, best_inliers = params_c, inliers_c
 
-    if verbose:
-        print(f"  {len(candidates)}/{m} valid candidates | "
-              f"best fast-consensus inliers: {best_inliers.size}")
+    #if verbose:
+    #    print(f"  {len(candidates)}/{m} valid candidates | "
+    #          f"best fast-consensus inliers: {best_inliers.size}")
 
-    # Full consensus with normals on the best candidate (tight, with normal gate).
-    best_inliers = computeConsensus(
-        primitive_type, best_params, P, eps,
-        normals=N, f1_tau=f1_tau, normal_angle_thresh=normal_angle_thresh,
-    )
-
-    if verbose:
-        print(f"  After full consensus (with normals): {best_inliers.size} inliers")
+    ## Full consensus with normals on the best candidate (tight, with normal gate).
+    #best_inliers = computeConsensus(
+    #    primitive_type, best_params, P, eps,
+    #    normals=N, f1_tau=f1_tau, normal_angle_thresh=normal_angle_thresh,
+    #)
+#
+#    if verbose:
+#        print(f"  After full consensus (with normals): {best_inliers.size} inliers")
 
     # Keep only the largest graph-connected component of inliers.
     # Normal-coherency filtering on edges: only traverse edges where |n_i·n_j|
     # exceeds the threshold, breaking connections at feature boundaries where
     # surface normals flip direction (e.g. body-head or body-leg junctions).
-    best_inliers = _largest_connected_inliers(
-        best_inliers, G, normals=N, normal_coherency_thresh=0.5,
-        min_cc_size=min_cc_size,
-    )
-
+    #best_inliers = _largest_connected_inliers(
+    #    best_inliers, G, normals=N, normal_coherency_thresh=0.5,
+    #    min_cc_size=min_cc_size,
+    #)
+    best_params = exp_refit
+    best_inliers = exp_inliers
     if verbose:
         print(f"  After connectivity filter: {best_inliers.size} inliers")
 
@@ -2590,6 +2591,55 @@ def sequential_RANSAC(
 
     return models
 
+## function to check the average residual 
+def calculate_candidate_geometry_error(
+    primitive_type,
+    candidate,
+    P,
+    eps,
+):
+    """
+    Calculate the average normalized geometric residual
+    over a candidate's inlier points.
+
+    Lower error indicates a better geometric fit.
+    """
+
+    params = candidate["params"]
+    inlier_indices = np.asarray(
+        candidate["inlier_indices"], dtype=int
+    )
+
+    if len(inlier_indices) == 0:
+        return float("inf")
+
+    inlier_points = P[inlier_indices]
+
+    # Use the same geometric residual definition as computeConsensus
+    if primitive_type == "sphere":
+
+        center = params[:3]
+        radius = params[3]
+
+        distances = np.linalg.norm(
+            inlier_points - center,
+            axis=1
+        )
+
+        residuals = distances - radius
+
+    else:
+        residuals = geometric_residuals(
+            params,
+            inlier_points
+        )
+
+    # Normalize by the consensus tolerance
+    normalized_error = np.mean(
+        np.abs(residuals) / max(eps, 1e-12)
+    )
+
+    return float(normalized_error)
 
 def global_multi_model_RANSAC(
     primitive_type,
@@ -2738,29 +2788,79 @@ def global_multi_model_RANSAC(
     # ------------------------------------------
     from .math import evaluate_fit_chamfer
 
-   # models = candidates[:max_models]
-    models = sorted(
-        candidates,
-        key=lambda x: x["score"],
-        reverse=True,
-    )[:max_models]
+  
     # Select candidates using marginal coverage rather than individual inlier counts.
 
+
+    #c["tokens"] = Ci
+    # U = covered_inliers
+    # Ci/U = c["tokens"] - covered_inliers 
+    # delta_i =  marginal_gain
+    alpha = 1.0
+    beta = 0.2
+    gamma = 0.2
     selected_models = []
     covered_inliers = set()
     remaining = list(candidates)
+
+    for candidate in candidates:
+        candidate["geometry_error"] = (
+            calculate_candidate_geometry_error(
+                primitive_type,
+                candidate,
+                P,
+                eps,
+            )
+        )
     while len(selected_models) < max_models and remaining:
+        # Calculate how many new inliers are added
+        #marginal_gain = len(inliers_best - covered_inliers)
+        #if marginal_gain == 0:
+        #    break
+        # Calculate marginal gain for all candidates 
+        marginal_gains = {
+            id(c): len(c["tokens"] - covered_inliers)
+            for c in remaining
+        }
+
+
+        #best_candidate = max(
+        #    remaining,
+        #    key=lambda c: len(c["tokens"] - covered_inliers),
+        #)
+        
+        #inliers_best = best_candidate["tokens"]
+
+        max_gain = max(marginal_gains.values())
+
+        if max_gain == 0:
+            break
+        def candidate_quality(c):
+
+            marginal_gain = marginal_gains[id(c)]
+
+            # Normalize marginal coverage between 0 and 1
+            coverage_quality = marginal_gain / max_gain
+
+            # Geometric fitting error (lower is better)
+            geometry_error = c["geometry_error"]
+
+            # Redundancy: fraction of candidate already covered
+            redundancy = (
+                1.0 - marginal_gain / max(len(c["tokens"]), 1)
+            )
+
+            return (
+                alpha * coverage_quality
+                - beta * geometry_error
+                - gamma * redundancy
+            )
         best_candidate = max(
             remaining,
-            key=lambda c: len(c["tokens"] - covered_inliers),
+            key=candidate_quality
         )
         inliers_best = best_candidate["tokens"]
 
-        # Calculate how many new inliers are added
-        marginal_gain = len(inliers_best - covered_inliers)
-        if marginal_gain == 0:
-            break
-            
         selected_models.append(best_candidate)
         covered_inliers.update(inliers_best)
         remaining = [c for c in remaining if c is not best_candidate]
@@ -2773,7 +2873,6 @@ def global_multi_model_RANSAC(
 
 
 
-    models = selected_models
 
     # ------------------------------------------
     # STEP 5: Competitive assignment/refinement

@@ -1284,7 +1284,6 @@ def singlemodel_RANSAC(
     candidates.sort(key=lambda c: c[1].size, reverse=True)
     shortlist = candidates[:_TOP_K]
 
-    shortlist = candidates[:_TOP_K]
 
     # MSAC
     msac_candidates = []
@@ -1321,7 +1320,7 @@ def singlemodel_RANSAC(
         lo_params = params_c
         lo_inliers = inliers_c
         if inliers_c.size >= refinement_min_inliers:
-            for i in range(2):
+           for i in range(2):
                 refined_params = fitGeometricModel(
                     primitive_type,
                     P[lo_inliers],
@@ -1395,8 +1394,6 @@ def singlemodel_RANSAC(
         best_inliers, G, normals=N, normal_coherency_thresh=0.5,
         min_cc_size=min_cc_size,
     )
-    best_params = exp_refit
-    best_inliers = exp_inliers
     if verbose:
         print(f"  After connectivity filter: {best_inliers.size} inliers")
 
@@ -1578,10 +1575,10 @@ def singlemodel_RANSAC(
                     )
                 if refit_ok:
                     best_params = refitted
-            if verbose:
-                print(f"  Refitted on connected cluster: "
-                      f"e1={eps1_rf:.2f} e2={eps2_rf:.2f} "
-                      f"scales=({scales_rf[0]:.3f},{scales_rf[1]:.3f},{scales_rf[2]:.3f})")
+                if verbose:
+                    print(f"  Refitted on connected cluster: "
+                        f"e1={eps1_rf:.2f} e2={eps2_rf:.2f} "
+                        f"scales=({scales_rf[0]:.3f},{scales_rf[1]:.3f},{scales_rf[2]:.3f})")
 
             # ─── PRE-SEGMENT REFIT ─────────────────────────────────
             # The caller's pre-segmentation invariant: the input cloud P
@@ -2698,7 +2695,6 @@ def global_multi_model_RANSAC(
     candidates = []
 
     # Generate MSS samples across the entire cloud.
-    # Reuse your existing _ransac_single_trial.
     eps_tol = 0.0 if residual_type == "radial" else 0.05
     if verbose:
         print("=" * 60)
@@ -2753,71 +2749,131 @@ def global_multi_model_RANSAC(
         }
         for params, inliers in candidates
     ]
+# ------------------------------------------
+# STEP 2.5: MSAC candidate refinement
+# ------------------------------------------
+
+
+
+    msac_eps_sq = eps ** 2
+    msac_candidates = []
+
+    for candidate in candidates:
+
+        params_c = candidate["params"]
+
+        # Calculate geometric residuals for ALL points
+        if primitive_type == "sphere":
+
+            center = params_c[:3]
+            radius = params_c[3]
+
+            raw_dist = np.abs(
+                np.linalg.norm(P - center, axis=1) - radius
+            )
+
+        else:
+            # Superquadric geometric residual
+            raw_dist = np.abs(
+                geometric_residuals(params_c, P)
+            )
+
+        # MSAC: truncate squared residuals at eps^2
+        squared_dist = raw_dist ** 2
+
+        msac_cost = np.minimum(
+            squared_dist,
+            msac_eps_sq
+        )
+
+        total_msac_cost = float(np.sum(msac_cost))
+
+        # Normalize to approximately [0, 1]
+        normalized_msac_cost = (
+            total_msac_cost /
+            (len(P) * msac_eps_sq)
+        )
+
+        # Preserve the original dictionary structure
+        candidate["msac_cost"] = total_msac_cost
+        candidate["msac_error"] = normalized_msac_cost
+
+        msac_candidates.append(candidate)
+
+    candidates = msac_candidates
+    if verbose:
+        print(
+                f"  MSAC evaluated {len(candidates)} candidates"
+            )
+        print(
+                f"  Best MSAC cost: "
+                f"{min(c['msac_cost'] for c in candidates):.6f}"
+        )
 
     # ------------------------------------------
 # STEP 2.5: LO-RANSAC candidate refinement
 # ------------------------------------------
 # Commenting this out, keeping just in case
 #
-#    lo_candidates = []
-#
-#    for candidate in candidates:
-#
-#        lo_params = candidate["params"].copy()
-#        lo_inliers = candidate["inlier_indices"].copy()
-#
-#        if lo_inliers.size >= refinement_min_inliers:
-#
-#            for iteration in range(2):
-#
-#                try:
-##                    refined_params = fitGeometricModel(
-#                        primitive_type,
-#                        P[lo_inliers],
-#                        normals=N[lo_inliers] if N is not None else None,
-#                        initial_guess=lo_params,
-#                        lambda_weight=lambda_weight,
-#                        loss=loss,
-#                        f_scale=f_scale,
-#                        xtol=1e-5,
-#                        ftol=1e-5,
-#                        residual_type=residual_type,
-#                        lambda_size=lambda_size,
-#                        lambda_surface=lambda_surface,
-#                        n_surface_samples=n_surface_samples,
-#                    )
-#
-#                    refined_inliers = computeConsensus(
-#                        primitive_type,
-#                        refined_params,
-#                        P,
-#                        eps,
-#                        normals=N,
-#                        f1_tau=f1_tau,
-#                        normal_angle_thresh=normal_angle_thresh,
-#                    )
-#
-#                except Exception as e:
-#                    if verbose:
-#                        print(f"  LO refinement failed: {e}")
-#                    break
-#                if refined_inliers.size > lo_inliers.size:
-#                    lo_params = refined_params
-#                    lo_inliers = refined_inliers
-#                else:
-#                    break
-#        candidate["params"] = np.asarray(lo_params, dtype=float)
-#        candidate["inlier_indices"] = np.asarray(lo_inliers, dtype=int)
-#        candidate["n_inliers"] = int(lo_inliers.size)
-#        candidate["score"] = float(lo_inliers.size)
-#        candidate["tokens"] = frozenset(lo_inliers.tolist())
-#
-#        lo_candidates.append(candidate)
+    lo_candidates = []
 
-#    candidates = lo_candidates
+    for candidate in candidates:
 
-#    if verbose:
-#        print(f"  LO-RANSAC refined candidates: {len(candidates)}")
+        lo_params = candidate["params"].copy()
+        lo_inliers = candidate["inlier_indices"].copy()
+
+        if lo_inliers.size >= refinement_min_inliers:
+
+            for iteration in range(2):
+
+                try:
+                    refined_params = fitGeometricModel(
+                        primitive_type,
+                        P[lo_inliers],
+                        normals=N[lo_inliers] if N is not None else None,
+                        initial_guess=lo_params,
+                        lambda_weight=lambda_weight,
+                        loss=loss,
+                        f_scale=f_scale,
+                        xtol=1e-5,
+                        ftol=1e-5,
+                        residual_type=residual_type,
+                        lambda_size=lambda_size,
+                        lambda_surface=lambda_surface,
+                        n_surface_samples=n_surface_samples,
+                    )
+
+                    refined_inliers = computeConsensus(
+                        primitive_type,
+                        refined_params,
+                        P,
+                        eps,
+                        normals=N,
+                        f1_tau=f1_tau,
+                        normal_angle_thresh=normal_angle_thresh,
+                    )
+#
+                except Exception as e:
+                    if verbose:
+                        print(f"  LO refinement failed: {e}")
+                    break
+                if refined_inliers.size > lo_inliers.size:
+                    lo_params = refined_params
+                    lo_inliers = refined_inliers
+                else:
+                    break
+        candidate["params"] = np.asarray(lo_params, dtype=float)
+        candidate["inlier_indices"] = np.asarray(lo_inliers, dtype=int)
+        candidate["n_inliers"] = int(lo_inliers.size)
+        candidate["score"] = float(lo_inliers.size)
+        candidate["tokens"] = frozenset(lo_inliers.tolist())
+
+        lo_candidates.append(candidate)
+
+    candidates = lo_candidates
+
+    if verbose:
+        print(f"  LO-RANSAC refined candidates: {len(candidates)}")
     # ------------------------------------------
     # STEP 3: Remove duplicate candidates
     # ------------------------------------------

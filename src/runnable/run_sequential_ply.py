@@ -232,3 +232,13 @@ print(f"  {_save_stem}__comparison.png")
 print(f"  {_save_stem}__per_primitive.png")
 print(f"  {_save_stem}__surfaces.png")
 plt.show()
+from sq_fitting.evaluate import evaluate_union
+#for threshold in [0.01, 0.02, 0.04]:
+accepted_params = [m["params"] for m in models]
+
+evaluation = evaluate_union(
+        original_points=points_norm,
+        fitted_params=accepted_params,
+        n_samples_per_primitive=2000,
+        threshold=0.02,
+)

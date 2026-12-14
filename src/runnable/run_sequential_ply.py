@@ -209,6 +209,97 @@ print(f"  {_save_stem}__per_primitive.png")
 print(f"  {_save_stem}__surfaces.png")
 plt.show()
 accepted_params = [m["params"] for m in models]
+
+# pretty version 
+from sq_fitting.sampling import (
+    sample_superquadric_surface,
+    sample_sphere_surface
+)
+
+fig = plt.figure(figsize=(12, 9))
+ax = fig.add_subplot(111, projection="3d")
+
+# Original point cloud
+ax.scatter(
+    points_norm[:, 0],
+    points_norm[:, 1],
+    points_norm[:, 2],
+    c="lightgrey",
+    s=3,
+    alpha=0.25,
+    label="Original point cloud"
+)
+
+# Generate and plot each fitted primitive surface
+for i, model in enumerate(models):
+
+    params = model["params"]
+
+    if PRIMITIVE_TYPE == "sphere":
+        surface = sample_sphere_surface(
+            params,
+            n_points=2000
+        )
+    else:
+        surface = sample_superquadric_surface(
+            params,
+            n_points=2000
+        )
+
+    color = cmap(i % 10)
+
+    ax.scatter(
+        surface[:, 0],
+        surface[:, 1],
+        surface[:, 2],
+        c=[color],
+        s=3,
+        alpha=0.75,
+        label=f"Primitive {i+1}"
+    )
+
+ax.set_title(
+    f"Primitive Reconstruction - {len(models)} Fitted Primitives"
+)
+
+ax.set_xlabel("X")
+ax.set_ylabel("Y")
+ax.set_zlabel("Z")
+
+ax.legend(loc="upper right", fontsize=8)
+
+# Equal axis scaling
+all_points = np.vstack([
+    points_norm,
+    *[
+        sample_sphere_surface(m["params"], n_points=2000)
+        if PRIMITIVE_TYPE == "sphere"
+        else sample_superquadric_surface(m["params"], n_points=2000)
+        for m in models
+    ]
+]) if models else points_norm
+
+center = (all_points.max(axis=0) + all_points.min(axis=0)) / 2
+radius = (all_points.max(axis=0) - all_points.min(axis=0)).max() / 2
+
+ax.set_xlim(center[0] - radius, center[0] + radius)
+ax.set_ylim(center[1] - radius, center[1] + radius)
+ax.set_zlim(center[2] - radius, center[2] + radius)
+
+plt.tight_layout()
+
+fig.savefig(
+    _out_dir / f"{_save_stem}__reconstruction.png",
+    dpi=180,
+    bbox_inches="tight"
+)
+
+plt.show()
+
+print(f"Saved reconstruction: {_save_stem}__reconstruction.png")
+
+
+
 from sq_fitting.evaluate import evaluate_union
 #for threshold in [0.01, 0.02, 0.04]:
 evaluation = evaluate_union(

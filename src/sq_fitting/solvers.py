@@ -2752,17 +2752,12 @@ def global_multi_model_RANSAC(
 # ------------------------------------------
 # STEP 2.5: MSAC candidate refinement
 # ------------------------------------------
-
-
-
     msac_eps_sq = eps ** 2
     msac_candidates = []
 
     for candidate in candidates:
 
         params_c = candidate["params"]
-
-        # Calculate geometric residuals for ALL points
         if primitive_type == "sphere":
 
             center = params_c[:3]
@@ -2771,44 +2766,29 @@ def global_multi_model_RANSAC(
             raw_dist = np.abs(
                 np.linalg.norm(P - center, axis=1) - radius
             )
-
         else:
-            # Superquadric geometric residual
             raw_dist = np.abs(
                 geometric_residuals(params_c, P)
             )
 
-        # MSAC: truncate squared residuals at eps^2
+        # MSAC: truncate squared residuals
         squared_dist = raw_dist ** 2
 
         msac_cost = np.minimum(
             squared_dist,
             msac_eps_sq
         )
-
         total_msac_cost = float(np.sum(msac_cost))
-
-        # Normalize to approximately [0, 1]
         normalized_msac_cost = (
             total_msac_cost /
             (len(P) * msac_eps_sq)
         )
-
-        # Preserve the original dictionary structure
         candidate["msac_cost"] = total_msac_cost
         candidate["msac_error"] = normalized_msac_cost
 
         msac_candidates.append(candidate)
 
     candidates = msac_candidates
-    if verbose:
-        print(
-                f"  MSAC evaluated {len(candidates)} candidates"
-            )
-        print(
-                f"  Best MSAC cost: "
-                f"{min(c['msac_cost'] for c in candidates):.6f}"
-        )
 
     # ------------------------------------------
 # STEP 2.5: LO-RANSAC candidate refinement
@@ -2852,7 +2832,6 @@ def global_multi_model_RANSAC(
                         f1_tau=f1_tau,
                         normal_angle_thresh=normal_angle_thresh,
                     )
-#
                 except Exception as e:
                     if verbose:
                         print(f"  LO refinement failed: {e}")

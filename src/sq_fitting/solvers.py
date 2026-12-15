@@ -2594,6 +2594,8 @@ def calculate_candidate_quality(c, remaining, covered_inliers):
     alpha = 1.0
     beta = 0.2
     gamma = 0.2
+    delta = 0.1
+
     marginal_gains = {
         id(candidate): len(candidate["tokens"] - covered_inliers)
         for candidate in remaining
@@ -2613,8 +2615,15 @@ def calculate_candidate_quality(c, remaining, covered_inliers):
         1.0 - marginal_gain / max(len(c["tokens"]), 1)
     )
 
-    return (alpha * coverage_quality - beta * chamfer_error - gamma * redundancy)
+    # MSAC penalty: lower MSAC error is better
+    msac_penalty = c["msac_error"]
 
+    return (
+        alpha * coverage_quality
+        - beta * chamfer_error
+        - gamma * redundancy
+        - delta * msac_penalty
+    )
 
 
 

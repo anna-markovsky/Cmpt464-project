@@ -1275,36 +1275,24 @@ def singlemodel_RANSAC(
             print("[RANSAC] PCA fallback also failed — giving up on this CC.")
         return None, np.array([], dtype=int)
 
-    # Two-phase candidate selection:
-    # 1) Shortlist the top-K by inlier count (free).
-    # 2) Among those, pick the one with the lowest Chamfer distance.
-    # Avoids calling evaluate_fit_chamfer on every candidate (~30-100),
-    # limiting it to at most K=5 calls.
+
     _TOP_K = 5
     candidates.sort(key=lambda c: c[1].size, reverse=True)
     shortlist = candidates[:_TOP_K]
-
-
     # MSAC
     msac_candidates = []
     for params_c, inliers_c in shortlist:
         # Calculate residuals for ALL points in P
-
         a, b, c = params_c[:3]
         x, y = P[:, 0], P[:, 1]
         raw_dist = np.abs(a * x + b * y + c) / np.sqrt(a**2 + b**2)
         sq_dist = raw_dist ** 2
         msac_cost = np.minimum(sq_dist, eps ** 2)
         residuals = raw_dist, np.sum(msac_cost)
-
-
-
         msac_candidates.append(
             (params_c, inliers_c, msac_cost)
         )
-
     # Lower MSAC cost is better
-    #msac_candidates.sort(key=lambda l: float(l[2]))
     msac_candidates.sort(key=lambda l: float(np.sum(l[2])))
     shortlist = [
         (params_c, inliers_c)
@@ -1904,6 +1892,8 @@ def filter_primitives_by_inlier_density(
                   f"density={d:.1f} < {threshold:.1f}")
 
     return filtered
+
+# This function was used from the following webpage https://www.puppygraph.com/learn/jaccard-similarity
 def jaccard_overlap(left, right):
     a, b = set(left), set(right)
     union = a | b
@@ -1919,7 +1909,6 @@ def remove_duplicate_candidates(candidates, overlap_threshold=0.8):
     for candidate in sorted_candidates:
         is_duplicate = False
         for existing in kept:
-            
             if jaccard_overlap(candidate['tokens'], existing['tokens']) >= overlap_threshold:
                 is_duplicate = True
                 break
@@ -1930,6 +1919,7 @@ def remove_duplicate_candidates(candidates, overlap_threshold=0.8):
     return kept
 #--------------------------------------------------------------------------------------------------
 def competitive_reassignment(
+    primitive_type,
     models: list,
     points: np.ndarray,
     normals: np.ndarray = None,
@@ -1977,7 +1967,7 @@ def competitive_reassignment(
         return models
 
     from scipy.spatial import cKDTree
-    from .sampling import sample_superquadric_surface
+    from .sampling import sample_superquadric_surface, sample_sphere_surface
 
     P = np.asarray(points, dtype=float)
     N_full = np.asarray(normals, dtype=float) if normals is not None else None
@@ -1998,7 +1988,16 @@ def competitive_reassignment(
         surface_trees = []
         for m in cur_models:
             try:
-                surf = sample_superquadric_surface(m["params"], n_points=n_surface_samples)
+                if primitive_type == "sphere":
+                    surf = sample_sphere_surface(
+                        m["params"],
+                        n_points=n_surface_samples
+                    )
+                else:
+                    surf = sample_superquadric_surface(
+                        m["params"],
+                        n_points=n_surface_samples
+                    )                
             except Exception:
                 surf = None
             surface_trees.append(cKDTree(surf) if surf is not None else None)
@@ -2756,13 +2755,10 @@ def global_multi_model_RANSAC(
     msac_candidates = []
 
     for candidate in candidates:
-
         params_c = candidate["params"]
         if primitive_type == "sphere":
-
             center = params_c[:3]
             radius = params_c[3]
-
             raw_dist = np.abs(
                 np.linalg.norm(P - center, axis=1) - radius
             )
@@ -2770,10 +2766,8 @@ def global_multi_model_RANSAC(
             raw_dist = np.abs(
                 geometric_residuals(params_c, P)
             )
-
         # MSAC: truncate squared residuals
         squared_dist = raw_dist ** 2
-
         msac_cost = np.minimum(
             squared_dist,
             msac_eps_sq
@@ -2785,7 +2779,6 @@ def global_multi_model_RANSAC(
         )
         candidate["msac_cost"] = total_msac_cost
         candidate["msac_error"] = normalized_msac_cost
-
         msac_candidates.append(candidate)
 
     candidates = msac_candidates
@@ -2793,19 +2786,13 @@ def global_multi_model_RANSAC(
     # ------------------------------------------
 # STEP 2.5: LO-RANSAC candidate refinement
 # ------------------------------------------
-# Commenting this out, keeping just in case
-#
+    from .math import evaluate_fit_chamfer
     lo_candidates = []
-
     for candidate in candidates:
-
         lo_params = candidate["params"].copy()
         lo_inliers = candidate["inlier_indices"].copy()
-
         if lo_inliers.size >= refinement_min_inliers:
-
             for iteration in range(2):
-
                 try:
                     refined_params = fitGeometricModel(
                         primitive_type,
@@ -2836,11 +2823,25 @@ def global_multi_model_RANSAC(
                     if verbose:
                         print(f"  LO refinement failed: {e}")
                     break
-                if refined_inliers.size > lo_inliers.size:
-                    lo_params = refined_params
-                    lo_inliers = refined_inliers
-                else:
-                    break
+                if refined_inliers.size > 0:
+                    old_error = evaluate_fit_chamfer(
+                        primitive_type,
+                        lo_params,
+                        P[lo_inliers]
+                    )
+                    new_error = evaluate_fit_chamfer(
+                        primitive_type,
+                        refined_params,
+                        P[refined_inliers]
+                    )
+                    if (
+                        refined_inliers.size >= lo_inliers.size
+                        and new_error < old_error
+                    ):
+                        lo_params = refined_params
+                        lo_inliers = refined_inliers
+                    else:
+                        break
         candidate["params"] = np.asarray(lo_params, dtype=float)
         candidate["inlier_indices"] = np.asarray(lo_inliers, dtype=int)
         candidate["n_inliers"] = int(lo_inliers.size)
@@ -2931,12 +2932,28 @@ def global_multi_model_RANSAC(
         remaining = [c for c in remaining if c is not best_candidate]
 
     models = selected_models
-
+#        best_candidate = max(
+#            remaining,
+#            key=lambda c: len(c["tokens"] - covered_inliers),
+#        )
+#        inliers_best = best_candidate["tokens"]
+#
+#        # Calculate how many new inliers are added
+#        marginal_gain = len(inliers_best - covered_inliers)
+#        if marginal_gain == 0:
+#            break
+#            
+#        selected_models.append(best_candidate)
+#        covered_inliers.update(inliers_best)
+#        remaining = [c for c in remaining if c is not best_candidate]
+#
+#    models = selected_models
     # ------------------------------------------
     # STEP 5: Competitive assignment/refinement
     # ------------------------------------------
 
     models = competitive_reassignment(
+        primitive_type,
         models,
         P,
         N,
@@ -3034,7 +3051,6 @@ def global_multi_model_RANSAC(
         )
         fallback_inliers = comp_indices[fallback_inliers_local]
         if len(fallback_inliers) >= min_inliers:
-
             models.append({
                 "params": np.asarray(refitted, dtype=float),
                 "inlier_indices": np.asarray(fallback_inliers, dtype=int),
@@ -3046,20 +3062,23 @@ def global_multi_model_RANSAC(
     # ------------------------------------------
     # STEP 6: Optional primitive fission
     # ------------------------------------------
-
-    models = primitive_fission(
-        models,
-        P,
-        N,
-        eps=eps,
-        min_inliers=min_inliers,
-        verbose=verbose,
-    )
+    if primitive_type == "sphere":
+        print("[Fission] Skipping superquadric-specific fission for spheres.")
+    else:
+        models = primitive_fission(
+            models,
+            P,
+            N,
+            eps=eps,
+            min_inliers=min_inliers,
+            verbose=verbose,
+        )
     # -----------------------------------------------------------
     # STEP 7: Perform competitive reassignment after PCA fallback
     # -----------------------------------------------------------
 
     models = competitive_reassignment(
+        primitive_type,
         models,
         P,
         N,
@@ -3074,5 +3093,14 @@ def global_multi_model_RANSAC(
         max_aspect_ratio=max_aspect_ratio,
         verbose=verbose,
     )
+    # Restrict primitives to max_models
+    for comp_indices in large_components:
+        if len(models) >= max_models:
+            break
+        models = sorted(
+            models,
+            key=lambda m: m["n_inliers"],
+            reverse=True
+        )[:max_models]
 
     return models

@@ -58,7 +58,7 @@ def evaluate_union(
     # Surface Recall aka Point Coverage
     surface_recall = np.mean(original_to_model_dist <= threshold)
 
-    # F-Score 
+    # F1-Score 
     if surface_precision + surface_recall > 0:
         f_score = (2 * surface_precision * surface_recall/ (surface_precision + surface_recall))
     else:

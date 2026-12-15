@@ -3,19 +3,6 @@ import numpy as np
 import matplotlib.pyplot as plt
 from pathlib import Path
 # Add functions to generate pretty graph 
-def _sphere_mesh(params, n=40):
-    cx, cy, cz, radius = np.asarray(params, dtype=float)
-
-    u = np.linspace(0, 2 * np.pi, n)
-    v = np.linspace(0, np.pi, n)
-
-    U, V = np.meshgrid(u, v)
-
-    X = cx + radius * np.cos(U) * np.sin(V)
-    Y = cy + radius * np.sin(U) * np.sin(V)
-    Z = cz + radius * np.cos(V)
-
-    return X, Y, Z
 def _sq_mesh(params, n=42):
     """SQ surface mesh in the runner's frame. params[5:8] is axis-angle rotvec."""
     a1, a2, a3, e1, e2, rx, ry, rz, tx, ty, tz = [float(x) for x in params[:11]]
@@ -62,10 +49,7 @@ def _draw_extracted(ax, pts, masks, params_list, title):
         if p is None:
             continue
         try:
-            if PRIMITIVE_TYPE == "sphere":
-                Xs, Ys, Zs = _sphere_mesh(p)
-            else:
-                Xs, Ys, Zs = _sq_mesh(p, n=40)
+            Xs, Ys, Zs = _sq_mesh(p, n=40)
             col = _PALETTE_SURF[i % len(_PALETTE_SURF)]
             ax.plot_surface(Xs, Ys, Zs, color=col, alpha=0.45,
                             rstride=2, cstride=2, linewidth=0.1,
@@ -135,50 +119,50 @@ CC_MERGE_DIST         = None     # merge spatially-close CCs into one primitive 
 # Import and normalize the .ply file
 points_norm, normals, spacing = process_ply(STL_FILE)
 EPS = 2.5 * spacing
-#models = global_multi_model_RANSAC(
-#    primitive_type="sphere",
-#    data=points_norm,
-#    normals=normals,
-#    eps=EPS,
-#    max_models=MAX_MODELS,
- #   m=RANSAC_M,
- #   seed=42,
- #   min_inliers=MIN_INLIERS,
- #   verbose=True,
- #   residual_type="algebraic",
-#)
-models = sequential_RANSAC(
-    primitive_type=PRIMITIVE_TYPE,
+models = global_multi_model_RANSAC(
+    primitive_type="superquadric",
     data=points_norm,
     normals=normals,
     eps=EPS,
     max_models=MAX_MODELS,
-    min_inliers=MIN_INLIERS,
     m=RANSAC_M,
-    seed=0,
+    seed=42,
+    min_inliers=MIN_INLIERS,
     verbose=True,
-    plot_intermediate=True,
-    improvement_plot=False,
-    lambda_weight=LAMBDA_WEIGHT,
-    loss=LOSS,
-    f_scale=F_SCALE,
-    no_improve_patience=PATIENCE,
-    refinement_mode="e1_e2",
-    max_aspect_ratio=MAX_ASPECT_RATIO,
-    normal_angle_thresh=NORMAL_ANGLE_THRESH,
-    chamfer_max=CHAMFER_MAX,
-    residual_type=RESIDUAL_TYPE,
-    graph_normal_coherency_thresh=GRAPH_NORMAL_COHERENCY,
-    graph_coherency_consistency_thresh=GRAPH_COHERENCY_CONSISTENCY,
-    mss_size=MSS_SIZE,
-    local_k_patches=LOCAL_K_PATCHES,
-    lambda_size=LAMBDA_SIZE,
-    lambda_surface=LAMBDA_SURFACE,
-    n_surface_samples=N_SURFACE_SAMPLES,
-    min_cc_size=MIN_CC_SIZE,
-    min_patch_size=MIN_PATCH_SIZE,
-    cc_merge_dist=CC_MERGE_DIST,
+    residual_type="algebraic",
 )
+#models = sequential_RANSAC(
+#    primitive_type=PRIMITIVE_TYPE,
+#    data=points_norm,
+#    normals=normals,
+#    eps=EPS,
+#    max_models=MAX_MODELS,
+#    min_inliers=MIN_INLIERS,
+#   m=RANSAC_M,
+#    seed=0,
+#    verbose=True,
+#   plot_intermediate=True,
+#    improvement_plot=False,
+#    lambda_weight=LAMBDA_WEIGHT,
+#    loss=LOSS,
+#    f_scale=F_SCALE,
+#    no_improve_patience=PATIENCE,
+#    refinement_mode="e1_e2",
+#    max_aspect_ratio=MAX_ASPECT_RATIO,
+#    normal_angle_thresh=NORMAL_ANGLE_THRESH,
+#    chamfer_max=CHAMFER_MAX,
+#    residual_type=RESIDUAL_TYPE,
+#    graph_normal_coherency_thresh=GRAPH_NORMAL_COHERENCY,
+#    graph_coherency_consistency_thresh=GRAPH_COHERENCY_CONSISTENCY,
+#    mss_size=MSS_SIZE,
+#    local_k_patches=LOCAL_K_PATCHES,
+#    lambda_size=LAMBDA_SIZE,
+#    lambda_surface=LAMBDA_SURFACE,
+#    n_surface_samples=N_SURFACE_SAMPLES,
+#    min_cc_size=MIN_CC_SIZE,
+#    min_patch_size=MIN_PATCH_SIZE,
+#    cc_merge_dist=CC_MERGE_DIST,
+#)
 
 print(f"\nExtracted {len(models)} primitives.")
 for i, m in enumerate(models):
@@ -262,8 +246,18 @@ _fig_pretty.suptitle(
 )
 
 plt.tight_layout(pad=0.6, w_pad=1.0)
-_out_dir = (SRC_DIR /"experiments" /"figure_results" /"pretty")
+
+
+# Save output
+_out_dir = (
+    SRC_DIR /
+    "experiments" /
+    "figure_results" /
+    "pretty"
+)
+
 _out_dir.mkdir(parents=True, exist_ok=True)
+
 _out_path = _out_dir / "pretty_ply_reconstruction.png"
 
 _fig_pretty.savefig(
@@ -276,9 +270,8 @@ _fig_pretty.savefig(
 print(f"\nSaved pretty plot -> {_out_path}")
 
 plt.show()
-from sq_fitting.evaluate import evaluate_union
 accepted_params = [m["params"] for m in models]
-
+from sq_fitting.evaluate import evaluate_union
 evaluation = evaluate_union(
         PRIMITIVE_TYPE,
         original_points=points_norm,

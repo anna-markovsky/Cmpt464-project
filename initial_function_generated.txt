@@ -1,0 +1,106 @@
+def global_multi_model_RANSAC(
+    primitive_type,
+    data,
+    normals,
+    eps,
+    max_models=10,
+    m=1000,
+    seed=0,
+    min_inliers=30,
+    verbose=True,
+    **ransac_kwargs,
+):
+
+    P = np.asarray(data, dtype=float)
+    N = np.asarray(normals) if normals is not None else None
+
+    rng = np.random.default_rng(seed)
+
+    # ------------------------------------------
+    # STEP 1: Build graph and patches globally
+    # ------------------------------------------
+
+    G, r = initializeGraph(
+        P,
+        m=30,
+        r_factor=0.05,
+        normals=N,
+    )
+
+    patches, point_to_patch = define_patches(
+        G,
+        P,
+        min_patch_size=20,
+        seed=seed,
+    )
+
+    # ------------------------------------------
+    # STEP 2: Generate candidates globally
+    # ------------------------------------------
+
+    candidates = []
+
+    # Generate MSS samples across the entire cloud.
+    # Reuse your existing _ransac_single_trial.
+
+    trial_seeds = rng.integers(
+        0, 10_000_000, size=m
+    )
+
+    # Use the same arguments and validity checks
+    # as your existing singlemodel_RANSAC.
+
+    # ------------------------------------------
+    # STEP 3: Remove duplicate candidates
+    # ------------------------------------------
+
+    candidates = remafove_duplicate_candidates(
+        candidates,
+        overlap_threshold=0.8,
+    )
+
+    # ------------------------------------------
+    # STEP 4: Select initial primitive collection
+    # ------------------------------------------
+
+    models = candidates[:max_models]
+
+    # ------------------------------------------
+    # STEP 5: Competitive assignment/refinement
+    # ------------------------------------------
+
+    models = competitive_reassignment(
+        models,
+        P,
+        N,
+        eps=eps,
+        n_iters=10,
+        min_inliers=min_inliers,
+        verbose=verbose,
+    )
+
+    # ------------------------------------------
+    # STEP 6: Optional primitive fission
+    # ------------------------------------------
+
+    models = primitive_fission(
+        models,
+        P,
+        N,
+        eps=eps,
+        min_inliers=min_inliers,
+        verbose=verbose,
+    )
+
+    # Reassign after splitting.
+    models = competitive_reassignment(
+        models,
+        P,
+        N,
+        eps=eps,
+        n_iters=5,
+        min_inliers=min_inliers,
+        verbose=verbose,
+    )
+
+    return models

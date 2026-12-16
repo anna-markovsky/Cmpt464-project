@@ -88,7 +88,7 @@ from scipy.spatial.transform import Rotation as _Rot  # noqa: E402
 # Circles Together: 1344040
 # Bird: 131969
 
-STL_FILE    = SRC_DIR / "data" / "ply_files" / "surface_points.ply" #This is hardcoded to sofa TODO: make this robust and not hardcoded
+PLY_FILE    = SRC_DIR / "data" / "ply_files" / "surface_points.ply" #This is hardcoded to sofa TODO: make this robust and not hardcoded
 PRIMITIVE_TYPE = "superquadric"
 N_POINTS    = 2000     # points sampled from the STL surface
 MAX_MODELS  = 15       # extra slots absorb chamfer/coverage skip retries
@@ -117,7 +117,7 @@ CC_MERGE_DIST         = None     # merge spatially-close CCs into one primitive 
 
 # -- Run sequential GAIR-RANSAC ----------------------------------------------
 # Import and normalize the .ply file
-points_norm, normals, spacing = process_ply(STL_FILE)
+points_norm, normals, spacing = process_ply(PLY_FILE)
 EPS = 2.5 * spacing
 models = global_multi_model_RANSAC(
     primitive_type="superquadric",
@@ -131,45 +131,13 @@ models = global_multi_model_RANSAC(
     verbose=True,
     residual_type="algebraic",
 )
-#models = sequential_RANSAC(
-#    primitive_type=PRIMITIVE_TYPE,
-#    data=points_norm,
-#    normals=normals,
-#    eps=EPS,
-#    max_models=MAX_MODELS,
-#    min_inliers=MIN_INLIERS,
-#   m=RANSAC_M,
-#    seed=0,
-#    verbose=True,
-#   plot_intermediate=True,
-#    improvement_plot=False,
-#    lambda_weight=LAMBDA_WEIGHT,
-#    loss=LOSS,
-#    f_scale=F_SCALE,
-#    no_improve_patience=PATIENCE,
-#    refinement_mode="e1_e2",
-#    max_aspect_ratio=MAX_ASPECT_RATIO,
-#    normal_angle_thresh=NORMAL_ANGLE_THRESH,
-#    chamfer_max=CHAMFER_MAX,
-#    residual_type=RESIDUAL_TYPE,
-#    graph_normal_coherency_thresh=GRAPH_NORMAL_COHERENCY,
-#    graph_coherency_consistency_thresh=GRAPH_COHERENCY_CONSISTENCY,
-#    mss_size=MSS_SIZE,
-#    local_k_patches=LOCAL_K_PATCHES,
-#    lambda_size=LAMBDA_SIZE,
-#    lambda_surface=LAMBDA_SURFACE,
-#    n_surface_samples=N_SURFACE_SAMPLES,
-#    min_cc_size=MIN_CC_SIZE,
-#    min_patch_size=MIN_PATCH_SIZE,
-#    cc_merge_dist=CC_MERGE_DIST,
-#)
+
 
 print(f"\nExtracted {len(models)} primitives.")
 for i, m in enumerate(models):
     p = m["params"]
     print(f"  Primitive {i+1}: {m['n_inliers']} inliers | "
           f"scales=({p[0]:.3f},{p[1]:.3f},{p[2]:.3f}) | ")
-        #  f"shape=({p[3]:.2f},{p[4]:.2f})")
 
 _fit_masks = []
 _fit_params = []

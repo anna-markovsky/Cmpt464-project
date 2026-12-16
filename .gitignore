@@ -23,4 +23,4 @@ venv/
 # Mac-only file
 .DS_Store
 
-src/experiments/
+/src/experiments/

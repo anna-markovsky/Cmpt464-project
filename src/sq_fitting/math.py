@@ -94,7 +94,7 @@ def chamfer_distance(P, Q):
 
 
 #--------------------------------------------------------------------------
-def evaluate_fit_chamfer(params, inlier_points, n_surface=1000):
+def evaluate_fit_chamfer(primitive_type, params, inlier_points, n_surface=1000):
     """
     Chamfer distance between the inlier point cloud and the fitted surface.
 
@@ -112,7 +112,9 @@ def evaluate_fit_chamfer(params, inlier_points, n_surface=1000):
     float
         Symmetric Chamfer distance (lower = better fit).
     """
-    from .sampling import sample_superquadric_surface
-
-    surface = sample_superquadric_surface(params, n_points=n_surface)
+    from .sampling import sample_superquadric_surface, sample_sphere_surface
+    if (primitive_type == "sphere"):
+        surface = sample_sphere_surface(params, n_points=n_surface)
+    else:
+        surface = sample_superquadric_surface(params, n_points=n_surface)
     return chamfer_distance(inlier_points, surface)

@@ -1,16 +1,84 @@
 import sys
 import numpy as np
 import matplotlib.pyplot as plt
-
 from pathlib import Path
+# Add functions to generate pretty graph 
+def _sq_mesh(params, n=42):
+    """SQ surface mesh in the runner's frame. params[5:8] is axis-angle rotvec."""
+    a1, a2, a3, e1, e2, rx, ry, rz, tx, ty, tz = [float(x) for x in params[:11]]
+    eta = np.linspace(-np.pi / 2 + 1e-4, np.pi / 2 - 1e-4, n)
+    omega = np.linspace(-np.pi, np.pi, n)
+    EE, OO = np.meshgrid(eta, omega, indexing="ij")
+    P = _superquadric_surface_xyz_vec(EE, OO, a1, a2, a3, e1, e2)
+    R = _Rot.from_rotvec(np.array([rx, ry, rz])).as_matrix()
+    Pw = P @ R.T + np.array([tx, ty, tz])
+    return Pw[..., 0], Pw[..., 1], Pw[..., 2]
+
+
+_PALETTE_PT = [
+    "#1F4E79", "#0F766E", "#C0392B", "#7A4F01",
+    "#4B0082", "#8E0152", "#1B5E20", "#0277BD",
+]
+_PALETTE_SURF = [
+    "#82B6D9", "#7FC9C2", "#E58B7F", "#D8B47A",
+    "#B388D8", "#D08FB8", "#6FAD78", "#80C1E5",
+]
+
+
+def _draw_input(ax, pts, title):
+    """Left panel: raw point cloud, no labels."""
+    ax.scatter(pts[:, 0], pts[:, 1], pts[:, 2],
+               c="#3A4A66", s=7, alpha=0.55, edgecolors="none",
+               depthshade=False, zorder=2)
+    ax.set_title(title, fontsize=13, color="#1B2A4E", pad=10, weight="bold")
+    ax.set_xlabel("x"); ax.set_ylabel("y"); ax.set_zlabel("z")
+
+
+def _draw_extracted(ax, pts, masks, params_list, title):
+    """Right panel: inlier points (per primitive) + translucent SQ surfaces."""
+    if masks:
+        assigned = np.any(np.stack(masks, axis=0), axis=0)
+    else:
+        assigned = np.zeros(len(pts), dtype=bool)
+    if (~assigned).any():
+        ax.scatter(pts[~assigned, 0], pts[~assigned, 1], pts[~assigned, 2],
+                   c="#A5A5A5", s=7, alpha=0.45, edgecolors="none",
+                   depthshade=False, zorder=2,
+                   label=f"unassigned ({int((~assigned).sum())})")
+    for i, p in enumerate(params_list):
+        if p is None:
+            continue
+        try:
+            Xs, Ys, Zs = _sq_mesh(p, n=40)
+            col = _PALETTE_SURF[i % len(_PALETTE_SURF)]
+            ax.plot_surface(Xs, Ys, Zs, color=col, alpha=0.45,
+                            rstride=2, cstride=2, linewidth=0.1,
+                            edgecolor=col, antialiased=True,
+                            shade=True, zorder=1)
+        except Exception as exc:
+            print(f"  mesh render failed for primitive {i}: {exc}")
+    for i, m in enumerate(masks):
+        if m.any():
+            ax.scatter(pts[m, 0], pts[m, 1], pts[m, 2],
+                       c=_PALETTE_PT[i % len(_PALETTE_PT)],
+                       s=9, alpha=0.6, edgecolors="none",
+                       depthshade=False, zorder=3,
+                       label=f"prim {i+1} ({int(m.sum())})")
+    ax.set_title(title, fontsize=13, color="#1B2A4E", pad=10, weight="bold")
+    ax.set_xlabel("x"); ax.set_ylabel("y"); ax.set_zlabel("z")
+    ax.legend(loc="upper left", fontsize=8, frameon=False, markerscale=1.2)
+
+
 # Allow running as `python src/runnable/run_sequential_ply.py`
 SRC_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SRC_DIR))
 
 from sq_fitting.io import load_stl_as_point_cloud
-from sq_fitting.solvers import sequential_RANSAC
-from sq_fitting.visualization import plot_superquadric_fit
+from sq_fitting.solvers import sequential_RANSAC, global_multi_model_RANSAC
+from sq_fitting.visualization import plot_superquadric_fit, plot_sphere_fit
 from sq_fitting.process_ply import process_ply
+from sq_fitting.sampling import _superquadric_surface_xyz_vec  # noqa: E402
+from scipy.spatial.transform import Rotation as _Rot  # noqa: E402
 
 
 # -- Configuration ------------------------------------------------------------
@@ -21,11 +89,11 @@ from sq_fitting.process_ply import process_ply
 # Bird: 131969
 
 STL_FILE    = SRC_DIR / "data" / "ply_files" / "surface_points.ply" #This is hardcoded to sofa TODO: make this robust and not hardcoded
-
+PRIMITIVE_TYPE = "superquadric"
 N_POINTS    = 2000     # points sampled from the STL surface
 MAX_MODELS  = 15       # extra slots absorb chamfer/coverage skip retries
 MIN_INLIERS = 15       # stop if best model has fewer inliers
-RANSAC_M    = 200      # RANSAC iterations per primitive (run in parallel). Higher than synthetic default — STLs of curved open surfaces (e.g. heart lobes) often need more trials to find an MSS sample that yields a non-degenerate fit.
+RANSAC_M    = 1000      # RANSAC iterations per primitive (run in parallel). Higher than synthetic default — STLs of curved open surfaces (e.g. heart lobes) often need more trials to find an MSS sample that yields a non-degenerate fit.
 EPS         = 0.025     # inlier threshold in normalised [0,1] coords
 LAMBDA_WEIGHT       = 0.3
 LOSS                = "soft_l1"
@@ -51,144 +119,163 @@ CC_MERGE_DIST         = None     # merge spatially-close CCs into one primitive 
 # Import and normalize the .ply file
 points_norm, normals, spacing = process_ply(STL_FILE)
 EPS = 2.5 * spacing
-
-models = sequential_RANSAC(
-    points_norm,
-    normals,
+models = global_multi_model_RANSAC(
+    primitive_type="superquadric",
+    data=points_norm,
+    normals=normals,
     eps=EPS,
     max_models=MAX_MODELS,
-    min_inliers=MIN_INLIERS,
     m=RANSAC_M,
-    seed=0,
+    seed=42,
+    min_inliers=MIN_INLIERS,
     verbose=True,
-    plot_intermediate=True,
-    improvement_plot=False,
-    lambda_weight=LAMBDA_WEIGHT,
-    loss=LOSS,
-    f_scale=F_SCALE,
-    no_improve_patience=PATIENCE,
-    refinement_mode="e1_e2",
-    max_aspect_ratio=MAX_ASPECT_RATIO,
-    normal_angle_thresh=NORMAL_ANGLE_THRESH,
-    chamfer_max=CHAMFER_MAX,
-    residual_type=RESIDUAL_TYPE,
-    graph_normal_coherency_thresh=GRAPH_NORMAL_COHERENCY,
-    graph_coherency_consistency_thresh=GRAPH_COHERENCY_CONSISTENCY,
-    mss_size=MSS_SIZE,
-    local_k_patches=LOCAL_K_PATCHES,
-    lambda_size=LAMBDA_SIZE,
-    lambda_surface=LAMBDA_SURFACE,
-    n_surface_samples=N_SURFACE_SAMPLES,
-    min_cc_size=MIN_CC_SIZE,
-    min_patch_size=MIN_PATCH_SIZE,
-    cc_merge_dist=CC_MERGE_DIST,
+    residual_type="algebraic",
 )
+#models = sequential_RANSAC(
+#    primitive_type=PRIMITIVE_TYPE,
+#    data=points_norm,
+#    normals=normals,
+#    eps=EPS,
+#    max_models=MAX_MODELS,
+#    min_inliers=MIN_INLIERS,
+#   m=RANSAC_M,
+#    seed=0,
+#    verbose=True,
+#   plot_intermediate=True,
+#    improvement_plot=False,
+#    lambda_weight=LAMBDA_WEIGHT,
+#    loss=LOSS,
+#    f_scale=F_SCALE,
+#    no_improve_patience=PATIENCE,
+#    refinement_mode="e1_e2",
+#    max_aspect_ratio=MAX_ASPECT_RATIO,
+#    normal_angle_thresh=NORMAL_ANGLE_THRESH,
+#    chamfer_max=CHAMFER_MAX,
+#    residual_type=RESIDUAL_TYPE,
+#    graph_normal_coherency_thresh=GRAPH_NORMAL_COHERENCY,
+#    graph_coherency_consistency_thresh=GRAPH_COHERENCY_CONSISTENCY,
+#    mss_size=MSS_SIZE,
+#    local_k_patches=LOCAL_K_PATCHES,
+#    lambda_size=LAMBDA_SIZE,
+#    lambda_surface=LAMBDA_SURFACE,
+#    n_surface_samples=N_SURFACE_SAMPLES,
+#    min_cc_size=MIN_CC_SIZE,
+#    min_patch_size=MIN_PATCH_SIZE,
+#    cc_merge_dist=CC_MERGE_DIST,
+#)
 
 print(f"\nExtracted {len(models)} primitives.")
 for i, m in enumerate(models):
     p = m["params"]
     print(f"  Primitive {i+1}: {m['n_inliers']} inliers | "
-          f"scales=({p[0]:.3f},{p[1]:.3f},{p[2]:.3f}) | "
-          f"shape=({p[3]:.2f},{p[4]:.2f})")
+          f"scales=({p[0]:.3f},{p[1]:.3f},{p[2]:.3f}) | ")
+        #  f"shape=({p[3]:.2f},{p[4]:.2f})")
+
+_fit_masks = []
+_fit_params = []
+
+for model in models:
+
+    idx = np.asarray(model["inlier_indices"], dtype=int)
+
+    mask = np.zeros(len(points_norm), dtype=bool)
+    mask[idx] = True
+
+    _fit_masks.append(mask)
+    _fit_params.append(model["params"])
 
 
-# -- Visualise ----------------------------------------------------------------
+# Create side-by-side visualization.
+_fig_pretty = plt.figure(figsize=(14, 6.2))
+_fig_pretty.patch.set_facecolor("white")
 
-# Comparison plot: full point cloud (greyscale) on the left, extracted-
-# primitive assignment on the right. Mirrors the synthetic runner — there's
-# no ground truth for an arbitrary STL, but seeing which points each fit
-# claimed reveals segmentation quality at a glance.
-fig_cmp = plt.figure(figsize=(14, 6))
-cmap = plt.cm.tab10
-
-ax_in = fig_cmp.add_subplot(1, 2, 1, projection="3d")
-ax_in.scatter(points_norm[:, 0], points_norm[:, 1], points_norm[:, 2],
-              c="dimgrey", s=6, alpha=0.7)
-ax_in.set_title(f"Input cloud ({len(points_norm)} pts)")
-ax_in.set_xlabel("x"); ax_in.set_ylabel("y"); ax_in.set_zlabel("z")
-
-ax_ex = fig_cmp.add_subplot(1, 2, 2, projection="3d")
-assignment = np.full(len(points_norm), -1, dtype=int)
-for i, m in enumerate(models):
-    assignment[m["inlier_indices"]] = i
-unassigned_mask = assignment == -1
-ax_ex.scatter(
-    points_norm[unassigned_mask, 0], points_norm[unassigned_mask, 1], points_norm[unassigned_mask, 2],
-    c="lightgrey", s=6, alpha=0.5, label="unassigned",
+_axL = _fig_pretty.add_subplot(121, projection="3d")
+_draw_input(
+    _axL,
+    points_norm,
+    "Input cloud"
 )
-for i in range(len(models)):
-    mask = assignment == i
-    ax_ex.scatter(
-        points_norm[mask, 0], points_norm[mask, 1], points_norm[mask, 2],
-        c=[cmap(i % 10)], s=10, alpha=0.95, label=f"Primitive {i+1}",
-    )
-ax_ex.set_title(f"Extracted ({len(models)} primitives)")
-ax_ex.legend(loc="upper right", fontsize=7, markerscale=2)
-ax_ex.set_xlabel("x"); ax_ex.set_ylabel("y"); ax_ex.set_zlabel("z")
 
-plt.tight_layout()
-_save_stem = STL_FILE.stem
-_out_dir = SRC_DIR / "experiments" / "figure_results" / "multimodel_results"
-_out_dir.mkdir(exist_ok=True)
-fig_cmp.savefig(_out_dir / f"{_save_stem}__comparison.png", dpi=120, bbox_inches="tight")
-plt.show()
+_axR = _fig_pretty.add_subplot(122, projection="3d")
 
-if not models:
-    print("No primitives to plot.")
-    sys.exit(0)
-
-fig = plt.figure(figsize=(6 * len(models), 5))
-for i, m in enumerate(models):
-    ax = fig.add_subplot(1, len(models), i + 1, projection="3d")
-    plot_superquadric_fit(
-        data=points_norm,
-        params=m["params"],
-        inliers=m["inlier_indices"],
-        title=f"Primitive {i+1} ({m['n_inliers']} pts)",
-        ax=ax,
-        show=False,
-    )
-
-plt.tight_layout()
-fig.savefig(_out_dir / f"{_save_stem}__per_primitive.png", dpi=120, bbox_inches="tight")
-plt.show()
+_draw_extracted(
+    _axR,
+    points_norm,
+    _fit_masks,
+    _fit_params,
+    f"Extracted ({len(models)} primitives)"
+)
 
 
-# -- SQ-surface overlay: cloud + fitted surfaces ---------------------------
-# No ground truth available for arbitrary STLs, so this single-panel view
-# just overlays the fitted SQ surface samples on the input cloud.
+# Use the original point cloud to determine consistent axis limits.
+_lo = points_norm.min(axis=0)
+_hi = points_norm.max(axis=0)
 
-from sq_fitting.sampling import sample_superquadric_surface
+_centre = 0.5 * (_lo + _hi)
+_half = 0.5 * (_hi - _lo).max() * 1.07
 
-fig_surf = plt.figure(figsize=(8, 7))
-ax_fit = fig_surf.add_subplot(1, 1, 1, projection="3d")
-ax_fit.scatter(points_norm[:, 0], points_norm[:, 1], points_norm[:, 2],
-               c="lightgrey", s=4, alpha=0.4)
-for i, m in enumerate(models):
-    try:
-        surf = sample_superquadric_surface(m["params"], n_points=600)
-    except Exception:
-        continue
-    color = cmap(i % 10)
-    ax_fit.scatter(surf[:, 0], surf[:, 1], surf[:, 2], c=[color], s=3, alpha=0.6,
-                   label=f"Primitive {i+1}")
-ax_fit.set_title(f"Fitted SQ surfaces over input cloud ({len(models)} primitives)")
-ax_fit.legend(loc="upper right", fontsize=7, markerscale=2)
-ax_fit.set_xlabel("x"); ax_fit.set_ylabel("y"); ax_fit.set_zlabel("z")
+_lims = [
+    (_centre[i] - _half, _centre[i] + _half)
+    for i in range(3)
+]
 
-plt.tight_layout()
-fig_surf.savefig(_out_dir / f"{_save_stem}__surfaces.png", dpi=120, bbox_inches="tight")
-print(f"\nSaved figures to: {_out_dir}/")
-print(f"  {_save_stem}__comparison.png")
-print(f"  {_save_stem}__per_primitive.png")
-print(f"  {_save_stem}__surfaces.png")
+for ax in (_axL, _axR):
+
+    ax.set_box_aspect((1, 1, 1))
+    ax.view_init(elev=22, azim=40)
+    ax.grid(False)
+
+    ax.set_xlim(_lims[0])
+    ax.set_ylim(_lims[1])
+    ax.set_zlim(_lims[2])
+
+    for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
+        axis.pane.set_facecolor((1, 1, 1, 0))
+        axis.pane.set_edgecolor((0.92, 0.92, 0.92, 0.6))
+
+    ax.tick_params(labelsize=8)
+
+
+# Title
+_fig_pretty.suptitle(
+    "PLY Superquadric Reconstruction",
+    fontsize=16,
+    color="#1B2A4E",
+    weight="bold",
+    y=1.00
+)
+
+plt.tight_layout(pad=0.6, w_pad=1.0)
+
+
+# Save output
+_out_dir = (
+    SRC_DIR /
+    "experiments" /
+    "figure_results" /
+    "pretty"
+)
+
+_out_dir.mkdir(parents=True, exist_ok=True)
+
+_out_path = _out_dir / "pretty_ply_reconstruction.png"
+
+_fig_pretty.savefig(
+    _out_path,
+    dpi=160,
+    bbox_inches="tight",
+    facecolor="white"
+)
+
+print(f"\nSaved pretty plot -> {_out_path}")
+
 plt.show()
 accepted_params = [m["params"] for m in models]
 from sq_fitting.evaluate import evaluate_union
-for threshold in [0.01, 0.02, 0.04]:
-    evaluation = evaluate_union(
+evaluation = evaluate_union(
+        PRIMITIVE_TYPE,
         original_points=points_norm,
         fitted_params=accepted_params,
         n_samples_per_primitive=2000,
-        threshold=threshold,
-    )
+        threshold=0.02,
+)

@@ -1,7 +1,7 @@
 > Project Note: this was cloned from [the original repo.](https://github.com/JasminSpinetto/IACV_Geometric_Primitive_Fitting_3D)
 
 To run the code enter the following command: python src/runnable/run_sequential_ply.py
-The project directory containing our added code is under sq_fitting and src/runnable/run_sequential_ply.py. Point clouds are located in src/data/ply_files. To test the code, rename the point cloud to "surface_points.ply". 
+The project directory containing our added code is under sq_fitting and src/runnable/run_all_ply.py. Point clouds are located in src/data/ply_files. To test the code, rename the point cloud to "surface_points.ply". 
 
 <div align="center">
 
